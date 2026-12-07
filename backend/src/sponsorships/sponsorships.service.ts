@@ -1,0 +1,586 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { and, desc, eq, inArray } from 'drizzle-orm';
+import { AuditService } from '../audit/audit.service';
+import { DatabaseService } from '../database';
+import { validateNigerianStateAndLga } from '../locations/data/nigeria-states-lgas.data';
+import { ProgramsService } from '../programs/programs.service';
+import {
+  organizationMembers,
+  organizations,
+  programCohorts,
+  programEnrollments,
+  programs,
+  sponsorshipPrograms,
+  sponsorships,
+  userProfiles,
+  users,
+} from '../schema';
+import {
+  AddSponsoredCandidateDto,
+  ConfirmSponsorshipPaymentDto,
+  CreateSponsorshipDto,
+  UpdateSponsorVisibilityDto,
+  UpdateSponsoredCandidateDto,
+} from './sponsorships.dto';
+
+export function formatSponsorAttribution(sponsorship: {
+  id: string;
+  sponsorName: string;
+  sponsorType: string;
+  sponsorVisibilityEnabled: boolean;
+}) {
+  if (!sponsorship.sponsorVisibilityEnabled) {
+    return {
+      sponsorshipId: sponsorship.id,
+      sponsorName: 'Sponsored (Private)',
+      sponsorType: 'PRIVATE',
+      visible: false,
+    };
+  }
+  return {
+    sponsorshipId: sponsorship.id,
+    sponsorName: sponsorship.sponsorName,
+    sponsorType: sponsorship.sponsorType,
+    visible: true,
+  };
+}
+
+@Injectable()
+export class SponsorshipService {
+  constructor(
+    private readonly dbService: DatabaseService,
+    private readonly programsService: ProgramsService,
+    private readonly audit: AuditService,
+  ) {}
+
+  async ensureShowcaseSeeded(): Promise<void> {
+    await this.programsService.ensureSeeded();
+
+    const [existing] = await this.dbService.db
+      .select({ id: sponsorships.id })
+      .from(sponsorships)
+      .where(eq(sponsorships.slug, 'legacy-of-traditions'))
+      .limit(1);
+
+    if (existing) {
+      return;
+    }
+
+    const beninPrograms = await this.dbService.db
+      .select({ id: programs.id, slug: programs.slug })
+      .from(programs)
+      .where(
+        inArray(programs.slug, [
+          'benin-river-fiber-telecoms-bootcamp',
+          'benin-river-digital-ict-operations',
+        ]),
+      );
+
+    await this.dbService.db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(sponsorships)
+        .values({
+          slug: 'legacy-of-traditions',
+          sponsorName: 'Legacy of Traditions',
+          sponsorType: 'ORGANIZATION',
+          amountNgn: 20000000,
+          targetState: 'Delta',
+          targetLga: 'Warri North',
+          targetLocationLabel: 'Benin River',
+          targetBeneficiaries: 200,
+          ageRangeLabel: '18-34',
+          programCount: beninPrograms.length || 2,
+          sponsorVisibilityEnabled: true,
+          isShowcase: true,
+          status: 'ACTIVE',
+          paymentReference: 'DBI-SHOWCASE-LOT-2026',
+          confirmedAt: new Date(),
+          notes: 'Pilot flagship showcase: 2 programs in Benin River sponsoring 200 youth (ages 18-34).',
+        })
+        .onConflictDoNothing({ target: sponsorships.slug })
+        .returning();
+
+      if (created && beninPrograms.length > 0) {
+        await tx
+          .insert(sponsorshipPrograms)
+          .values(
+            beninPrograms.map((p) => ({
+              sponsorshipId: created.id,
+              programId: p.id,
+            })),
+          )
+          .onConflictDoNothing();
+      }
+    });
+  }
+
+  async create(actorUserId: string, input: CreateSponsorshipDto) {
+    await this.ensureShowcaseSeeded();
+
+    const uniqueProgramIds = Array.from(new Set(input.programIds));
+    const foundPrograms = await this.dbService.db
+      .select({ id: programs.id, title: programs.title })
+      .from(programs)
+      .where(inArray(programs.id, uniqueProgramIds));
+    if (foundPrograms.length !== uniqueProgramIds.length) {
+      throw new BadRequestException('One or more programIds are invalid');
+    }
+
+    if (input.organizationId) {
+      const [org] = await this.dbService.db
+        .select({ id: organizations.id })
+        .from(organizations)
+        .where(eq(organizations.id, input.organizationId))
+        .limit(1);
+      if (!org) {
+        throw new NotFoundException('Organization not found');
+      }
+    }
+
+    const loc = validateNigerianStateAndLga(input.targetState, input.targetLga);
+    if (loc.error) {
+      throw new BadRequestException(loc.error);
+    }
+    const slug = `${input.sponsorName
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '')}-${Date.now().toString(36)}`;
+
+    const created = await this.dbService.db.transaction(async (tx) => {
+      const [sponsorship] = await tx
+        .insert(sponsorships)
+        .values({
+          slug,
+          sponsorName: input.sponsorName.trim(),
+          sponsorType: input.sponsorType,
+          organizationId: input.organizationId ?? null,
+          ownerUserId: actorUserId,
+          amountNgn: input.amountNgn,
+          targetState: loc.state ?? null,
+          targetLga: loc.lga ?? null,
+          targetLocationLabel: input.targetLocationLabel?.trim() ?? loc.lga ?? loc.state ?? null,
+          targetBeneficiaries: input.targetBeneficiaries,
+          ageRangeLabel: input.ageRangeLabel?.trim() ?? null,
+          programCount: uniqueProgramIds.length,
+          sponsorVisibilityEnabled: input.sponsorVisibilityEnabled ?? true,
+          isShowcase: false,
+          status: 'PLEDGED',
+          notes: input.notes?.trim() ?? null,
+        })
+        .returning();
+
+      await tx.insert(sponsorshipPrograms).values(
+        uniqueProgramIds.map((programId) => ({
+          sponsorshipId: sponsorship.id,
+          programId,
+        })),
+      );
+
+      return sponsorship;
+    });
+
+    await this.audit.record({
+      actorUserId,
+      action: 'SPONSORSHIP_PLEDGED',
+      targetType: 'SPONSORSHIP',
+      targetId: created.id,
+      metadata: {
+        sponsorName: created.sponsorName,
+        amountNgn: created.amountNgn,
+        programIds: uniqueProgramIds,
+      },
+    });
+
+    return {
+      ...created,
+      programIds: uniqueProgramIds,
+    };
+  }
+
+  async getShowcase() {
+    await this.ensureShowcaseSeeded();
+
+    const showcaseRows = await this.dbService.db
+      .select()
+      .from(sponsorships)
+      .where(eq(sponsorships.isShowcase, true))
+      .orderBy(desc(sponsorships.createdAt));
+
+    const items = await Promise.all(showcaseRows.map((row) => this.buildImpactSummary(row)));
+
+    return {
+      total: items.length,
+      items,
+    };
+  }
+
+  async getImpactReport(actorUserId: string, sponsorshipId: string) {
+    await this.ensureShowcaseSeeded();
+
+    const sponsorship = await this.getSponsorshipOrThrow(sponsorshipId);
+    if (!sponsorship.isShowcase) {
+      await this.assertCanManageSponsorship(actorUserId, sponsorship);
+    }
+
+    return this.buildImpactSummary(sponsorship);
+  }
+
+  async confirmPayment(actorUserId: string, sponsorshipId: string, input: ConfirmSponsorshipPaymentDto) {
+    const sponsorship = await this.getSponsorshipOrThrow(sponsorshipId);
+
+    const [updated] = await this.dbService.db
+      .update(sponsorships)
+      .set({
+        status: 'ACTIVE',
+        paymentReference: input.paymentReference?.trim() ?? sponsorship.paymentReference ?? `DBI-PAY-${Date.now()}`,
+        confirmedByUserId: actorUserId,
+        confirmedAt: new Date(),
+        notes: input.notes?.trim() ?? sponsorship.notes,
+        updatedAt: new Date(),
+      })
+      .where(eq(sponsorships.id, sponsorshipId))
+      .returning();
+
+    await this.audit.record({
+      actorUserId,
+      action: 'SPONSORSHIP_PAYMENT_CONFIRMED',
+      targetType: 'SPONSORSHIP',
+      targetId: sponsorshipId,
+      metadata: {
+        paymentReference: updated.paymentReference,
+        amountNgn: updated.amountNgn,
+      },
+    });
+
+    return updated;
+  }
+
+  async listCandidates(actorUserId: string, sponsorshipId: string) {
+    const sponsorship = await this.getSponsorshipOrThrow(sponsorshipId);
+    await this.assertCanManageSponsorship(actorUserId, sponsorship);
+
+    const rows = await this.dbService.db
+      .select({
+        enrollmentId: programEnrollments.id,
+        status: programEnrollments.status,
+        ageBand: programEnrollments.ageBand,
+        notes: programEnrollments.notes,
+        enrolledAt: programEnrollments.enrolledAt,
+        completedAt: programEnrollments.completedAt,
+        cohortId: programCohorts.id,
+        cohortTitle: programCohorts.title,
+        programId: programs.id,
+        programTitle: programs.title,
+        userId: users.id,
+        displayName: userProfiles.displayName,
+        email: users.email,
+        state: userProfiles.state,
+        lga: userProfiles.lga,
+      })
+      .from(programEnrollments)
+      .innerJoin(programCohorts, eq(programEnrollments.cohortId, programCohorts.id))
+      .innerJoin(programs, eq(programCohorts.programId, programs.id))
+      .innerJoin(users, eq(programEnrollments.userId, users.id))
+      .leftJoin(userProfiles, eq(userProfiles.userId, users.id))
+      .where(eq(programEnrollments.sponsorshipId, sponsorshipId))
+      .orderBy(desc(programEnrollments.enrolledAt));
+
+    return {
+      sponsorshipId: sponsorship.id,
+      sponsorName: sponsorship.sponsorName,
+      sponsorVisibilityEnabled: sponsorship.sponsorVisibilityEnabled,
+      total: rows.length,
+      candidates: rows,
+    };
+  }
+
+  async addCandidate(actorUserId: string, sponsorshipId: string, input: AddSponsoredCandidateDto) {
+    const sponsorship = await this.getSponsorshipOrThrow(sponsorshipId);
+    await this.assertCanManageSponsorship(actorUserId, sponsorship);
+
+    const [cohort] = await this.dbService.db
+      .select()
+      .from(programCohorts)
+      .where(eq(programCohorts.id, input.cohortId))
+      .limit(1);
+    if (!cohort) {
+      throw new NotFoundException('Cohort not found');
+    }
+
+    const [linkedProgram] = await this.dbService.db
+      .select({ id: sponsorshipPrograms.id })
+      .from(sponsorshipPrograms)
+      .where(
+        and(
+          eq(sponsorshipPrograms.sponsorshipId, sponsorshipId),
+          eq(sponsorshipPrograms.programId, cohort.programId),
+        ),
+      )
+      .limit(1);
+    if (!linkedProgram) {
+      throw new BadRequestException('Selected cohort does not belong to a program covered by this sponsorship');
+    }
+
+    const [targetUser] = await this.dbService.db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, input.userId))
+      .limit(1);
+    if (!targetUser) {
+      throw new NotFoundException('Candidate user not found');
+    }
+
+    const [existing] = await this.dbService.db
+      .select({ id: programEnrollments.id })
+      .from(programEnrollments)
+      .where(and(eq(programEnrollments.cohortId, input.cohortId), eq(programEnrollments.userId, input.userId)))
+      .limit(1);
+    if (existing) {
+      throw new ConflictException('Candidate is already enrolled in this cohort');
+    }
+
+    const [enrollment] = await this.dbService.db
+      .insert(programEnrollments)
+      .values({
+        cohortId: input.cohortId,
+        userId: input.userId,
+        sponsorshipId,
+        status: 'ENROLLED',
+        ageBand: input.ageBand?.trim() ?? null,
+        notes: input.notes?.trim() ?? null,
+      })
+      .returning();
+
+    await this.audit.record({
+      actorUserId,
+      action: 'SPONSORED_CANDIDATE_ADDED',
+      targetType: 'PROGRAM_ENROLLMENT',
+      targetId: enrollment.id,
+      metadata: {
+        sponsorshipId,
+        cohortId: input.cohortId,
+        candidateUserId: input.userId,
+      },
+    });
+
+    return enrollment;
+  }
+
+  async updateCandidate(
+    actorUserId: string,
+    sponsorshipId: string,
+    enrollmentId: string,
+    input: UpdateSponsoredCandidateDto,
+  ) {
+    const sponsorship = await this.getSponsorshipOrThrow(sponsorshipId);
+    await this.assertCanManageSponsorship(actorUserId, sponsorship);
+
+    const [existing] = await this.dbService.db
+      .select()
+      .from(programEnrollments)
+      .where(and(eq(programEnrollments.id, enrollmentId), eq(programEnrollments.sponsorshipId, sponsorshipId)))
+      .limit(1);
+    if (!existing) {
+      throw new NotFoundException('Sponsored candidate enrollment not found');
+    }
+
+    const [updated] = await this.dbService.db
+      .update(programEnrollments)
+      .set({
+        status: input.status,
+        completedAt: input.status === 'COMPLETED' ? new Date() : existing.completedAt,
+      })
+      .where(eq(programEnrollments.id, enrollmentId))
+      .returning();
+
+    await this.audit.record({
+      actorUserId,
+      action: 'SPONSORED_CANDIDATE_UPDATED',
+      targetType: 'PROGRAM_ENROLLMENT',
+      targetId: enrollmentId,
+      metadata: {
+        sponsorshipId,
+        status: input.status,
+      },
+    });
+
+    return updated;
+  }
+
+  async updateVisibility(actorUserId: string, sponsorshipId: string, input: UpdateSponsorVisibilityDto) {
+    const sponsorship = await this.getSponsorshipOrThrow(sponsorshipId);
+    await this.assertCanManageSponsorship(actorUserId, sponsorship);
+
+    const [updated] = await this.dbService.db
+      .update(sponsorships)
+      .set({
+        sponsorVisibilityEnabled: input.sponsorVisibilityEnabled,
+        updatedAt: new Date(),
+      })
+      .where(eq(sponsorships.id, sponsorshipId))
+      .returning();
+
+    await this.audit.record({
+      actorUserId,
+      action: 'SPONSOR_VISIBILITY_UPDATED',
+      targetType: 'SPONSORSHIP',
+      targetId: sponsorshipId,
+      metadata: {
+        sponsorVisibilityEnabled: input.sponsorVisibilityEnabled,
+      },
+    });
+
+    return updated;
+  }
+
+  async getMySponsors(userId: string) {
+    const rows = await this.dbService.db
+      .select({
+        enrollmentId: programEnrollments.id,
+        enrollmentStatus: programEnrollments.status,
+        enrolledAt: programEnrollments.enrolledAt,
+        cohortTitle: programCohorts.title,
+        programTitle: programs.title,
+        sponsorshipId: sponsorships.id,
+        sponsorName: sponsorships.sponsorName,
+        sponsorType: sponsorships.sponsorType,
+        sponsorVisibilityEnabled: sponsorships.sponsorVisibilityEnabled,
+      })
+      .from(programEnrollments)
+      .innerJoin(programCohorts, eq(programEnrollments.cohortId, programCohorts.id))
+      .innerJoin(programs, eq(programCohorts.programId, programs.id))
+      .innerJoin(sponsorships, eq(programEnrollments.sponsorshipId, sponsorships.id))
+      .where(eq(programEnrollments.userId, userId))
+      .orderBy(desc(programEnrollments.enrolledAt));
+
+    return {
+      total: rows.length,
+      items: rows.map((row) => ({
+        enrollmentId: row.enrollmentId,
+        enrollmentStatus: row.enrollmentStatus,
+        enrolledAt: row.enrolledAt,
+        cohortTitle: row.cohortTitle,
+        programTitle: row.programTitle,
+        sponsor: formatSponsorAttribution({
+          id: row.sponsorshipId,
+          sponsorName: row.sponsorName,
+          sponsorType: row.sponsorType,
+          sponsorVisibilityEnabled: row.sponsorVisibilityEnabled,
+        }),
+      })),
+    };
+  }
+
+  private async buildImpactSummary(sponsorship: typeof sponsorships.$inferSelect) {
+    const linkedPrograms = await this.dbService.db
+      .select({
+        id: programs.id,
+        slug: programs.slug,
+        title: programs.title,
+      })
+      .from(sponsorshipPrograms)
+      .innerJoin(programs, eq(sponsorshipPrograms.programId, programs.id))
+      .where(eq(sponsorshipPrograms.sponsorshipId, sponsorship.id));
+
+    const enrollments = await this.dbService.db
+      .select({
+        status: programEnrollments.status,
+        ageBand: programEnrollments.ageBand,
+      })
+      .from(programEnrollments)
+      .where(eq(programEnrollments.sponsorshipId, sponsorship.id));
+
+    const ageBandBreakdown: Record<string, number> = {};
+    let completedCount = 0;
+    for (const row of enrollments) {
+      if (row.status === 'COMPLETED') completedCount += 1;
+      const band = row.ageBand ?? 'Unspecified';
+      ageBandBreakdown[band] = (ageBandBreakdown[band] ?? 0) + 1;
+    }
+
+    return {
+      id: sponsorship.id,
+      slug: sponsorship.slug,
+      sponsorName: sponsorship.sponsorName,
+      sponsorType: sponsorship.sponsorType,
+      status: sponsorship.status,
+      amountNgn: sponsorship.amountNgn,
+      targetState: sponsorship.targetState,
+      targetLga: sponsorship.targetLga,
+      targetLocationLabel: sponsorship.targetLocationLabel,
+      targetBeneficiaries: sponsorship.targetBeneficiaries,
+      ageRangeLabel: sponsorship.ageRangeLabel,
+      programCount: linkedPrograms.length || sponsorship.programCount,
+      sponsorVisibilityEnabled: sponsorship.sponsorVisibilityEnabled,
+      isShowcase: sponsorship.isShowcase,
+      paymentReference: sponsorship.paymentReference,
+      confirmedAt: sponsorship.confirmedAt,
+      programs: linkedPrograms,
+      metrics: {
+        enrolledCount: enrollments.length,
+        completedCount,
+        ageBandBreakdown,
+      },
+    };
+  }
+
+  private async getSponsorshipOrThrow(sponsorshipId: string) {
+    const [row] = await this.dbService.db
+      .select()
+      .from(sponsorships)
+      .where(eq(sponsorships.id, sponsorshipId))
+      .limit(1);
+    if (!row) {
+      throw new NotFoundException('Sponsorship not found');
+    }
+    return row;
+  }
+
+  private async assertCanManageSponsorship(
+    actorUserId: string,
+    sponsorship: typeof sponsorships.$inferSelect,
+  ) {
+    const [actor] = await this.dbService.db
+      .select({ id: users.id, platformRole: users.platformRole, mfaEnabled: users.mfaEnabled })
+      .from(users)
+      .where(eq(users.id, actorUserId))
+      .limit(1);
+
+    if (!actor) {
+      throw new ForbiddenException('Authenticated user not found');
+    }
+
+    if ((actor.platformRole === 'DBI_ADMIN' || actor.platformRole === 'SUPER_ADMIN') && actor.mfaEnabled === true) {
+      return;
+    }
+
+    if (sponsorship.ownerUserId && sponsorship.ownerUserId === actorUserId) {
+      return;
+    }
+
+    if (sponsorship.organizationId) {
+      const [membership] = await this.dbService.db
+        .select({ id: organizationMembers.id })
+        .from(organizationMembers)
+        .where(
+          and(
+            eq(organizationMembers.organizationId, sponsorship.organizationId),
+            eq(organizationMembers.userId, actorUserId),
+          ),
+        )
+        .limit(1);
+      if (membership) {
+        return;
+      }
+    }
+
+    throw new ForbiddenException('You do not have permission to manage this sponsorship');
+  }
+}

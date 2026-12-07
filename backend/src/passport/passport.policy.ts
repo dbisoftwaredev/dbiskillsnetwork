@@ -53,6 +53,8 @@ export function formatPublicPassport(input: {
   headline: string | null;
   bio: string | null;
   location: string | null;
+  state: string | null;
+  lga: string | null;
   primaryGoal: string | null;
   targetOccupation: string | null;
   availabilityStatus: string;
@@ -65,6 +67,8 @@ export function formatPublicPassport(input: {
     headline: input.headline,
     bio: input.bio,
     location: input.location,
+    state: input.state,
+    lga: input.lga,
     primaryGoal: input.primaryGoal,
     targetOccupation: input.targetOccupation,
     availabilityStatus: input.availabilityStatus,
