@@ -90,6 +90,7 @@ This plan prepares the `dbiskillsnetwork` monorepo for zero-conflict deployment 
 - Created `.github/workflows/production.yml` and `.github/workflows/dev.yml`.
 - Verified `npm.cmd run typecheck`, `npm.cmd test` (`24/24` backend + `9/9` frontend), and standalone `next build` producing `frontend/.next/standalone/frontend/server.js`.
 - Serialized `deploy-frontend` after `deploy-backend` in `.github/workflows/production.yml` and documented `UV_THREADPOOL_SIZE=2` + Node `22.x`/`24.x` (`24.22.3`) settings for CloudLinux `NPROC` headroom.
+- Switched `.github/workflows/production.yml` from FTP port `21` (blocked from Azure runners by server firewall) to cPanel UAPI/API 2 (`Fileman/upload_files` + `Fileman::fileop` extract over HTTPS port `2083`) using `CPANEL_API_TOKEN`.
 - **Required GitHub Repository Secrets (Passwords / Credentials Only)**
   - `DSN_FE_FTP_PASSWORD` (password for `dsn_admin@dsn.dbi.edu.ng`, hardcoded in workflow)
   - `DSN_BE_FTP_PASSWORD` (password for `dsn_api_admin@dsn-api.dbi.edu.ng`, hardcoded in workflow)
