@@ -1,0 +1,27 @@
+name: Dev CI Verification
+
+on:
+  push:
+    branches:
+      - dev
+  workflow_dispatch:
+
+jobs:
+  verify:
+    name: Typecheck, Test & Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build -w backend
+      - name: Build Frontend (Standalone Check)
+        env:
+          NEXT_OUTPUT_STANDALONE: "true"
+          API_ORIGIN: "https://dsn-api.dbi.edu.ng"
+        run: npm run build -w frontend

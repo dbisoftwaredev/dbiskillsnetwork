@@ -1,0 +1,101 @@
+name: Production Deploy (DSN cPanel)
+
+on:
+  push:
+    branches:
+      - production
+  workflow_dispatch:
+
+jobs:
+  verify-and-migrate:
+    name: Verify & Migrate Database
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Run Drizzle Migrations
+        if: ${{ secrets.DATABASE_URL != '' }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: npm run db:migrate -w backend
+
+  deploy-backend:
+    name: Build & FTP Deploy Backend (dsn-api.dbi.edu.ng)
+    needs: verify-and-migrate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - run: npm run build -w backend
+      - name: Package Backend Artifact & Passenger Restart Trigger
+        run: |
+          mkdir -p deploy-backend/tmp
+          cp -r backend/dist deploy-backend/dist
+          cp -r backend/drizzle deploy-backend/drizzle
+          cp backend/package.json deploy-backend/package.json
+          date +%s > deploy-backend/tmp/restart.txt
+      - name: FTP Deploy Backend
+        uses: SamKirkland/FTP-Deploy-Action@4.3.2
+        with:
+          server: ftp.dbi.edu.ng
+          username: dsn_api_admin@dsn-api.dbi.edu.ng
+          password: ${{ secrets.DSN_BE_FTP_PASSWORD }}
+          local-dir: ./deploy-backend/
+          protocol: ftp
+          port: 21
+          timeout: 60000
+          exclude: |
+            **/.git*
+            **/.git*/**
+            **/node_modules/**
+            **/.env*
+
+  deploy-frontend:
+    name: Build & FTP Deploy Frontend (dsn.dbi.edu.ng)
+    needs: verify-and-migrate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - name: Build Next.js Standalone for dsn.dbi.edu.ng
+        env:
+          NEXT_OUTPUT_STANDALONE: "true"
+          API_ORIGIN: "https://dsn-api.dbi.edu.ng"
+        run: npm run build -w frontend
+      - name: Package Frontend Artifact & Passenger Restart Trigger
+        run: |
+          mkdir -p deploy-frontend/.next deploy-frontend/tmp
+          cp -r frontend/.next/standalone/frontend/. deploy-frontend/
+          cp -r frontend/.next/static deploy-frontend/.next/static
+          if [ -d frontend/public ]; then cp -r frontend/public deploy-frontend/public; fi
+          cp frontend/next.config.mjs deploy-frontend/next.config.mjs
+          date +%s > deploy-frontend/tmp/restart.txt
+      - name: FTP Deploy Frontend
+        uses: SamKirkland/FTP-Deploy-Action@4.3.2
+        with:
+          server: ftp.dbi.edu.ng
+          username: dsn_admin@dsn.dbi.edu.ng
+          password: ${{ secrets.DSN_FE_FTP_PASSWORD }}
+          local-dir: ./deploy-frontend/
+          protocol: ftp
+          port: 21
+          timeout: 60000
+          exclude: |
+            **/.git*
+            **/.git*/**
+            **/node_modules/**
+            **/.env*
