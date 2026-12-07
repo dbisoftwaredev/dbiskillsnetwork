@@ -14,6 +14,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env) {
   if (accessTokenSecret && Buffer.byteLength(accessTokenSecret) < 32) {
     throw new Error('AUTH_ACCESS_TOKEN_SECRET must be at least 32 bytes');
   }
+  const googleClientId = env.GOOGLE_CLIENT_ID?.trim();
   const brevoApiKey = env.BREVO_API_KEY?.trim();
   const brevoFromEmail = env.BREVO_FROM_EMAIL?.trim();
   if (brevoFromEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(brevoFromEmail)) {
@@ -29,12 +30,19 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env) {
     throw new Error('SWAGGER_ENABLED must be true or false');
   }
   const environment = env.NODE_ENV?.trim().toLowerCase() || 'development';
+  const rawPort = env.PORT?.trim();
+  const port = rawPort ? Number(rawPort) : 3001;
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error('PORT must be an integer between 1 and 65535');
+  }
+  const host = env.HOST?.trim() || (rawPort ? '0.0.0.0' : '127.0.0.1');
   return Object.freeze({
-    port: 3001,
-    host: '127.0.0.1',
+    port,
+    host,
     appOrigin: origin.origin,
     databaseUrl,
     accessTokenSecret,
+    googleClientId,
     brevoApiKey,
     brevoFromEmail,
     brevoFromName: env.BREVO_FROM_NAME?.trim() || 'DBI Skills Network',
