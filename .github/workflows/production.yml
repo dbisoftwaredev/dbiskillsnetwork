@@ -46,7 +46,7 @@ jobs:
           mkdir -p deploy-backend/tmp
           cp -r backend/dist deploy-backend/dist
           cp -r backend/drizzle deploy-backend/drizzle
-          cp backend/package.json deploy-backend/package.json
+          node -e "const p=require('./backend/package.json'); delete p.devDependencies; p.scripts={start:'node dist/main.js'}; require('fs').writeFileSync('deploy-backend/package.json', JSON.stringify(p, null, 2));"
           date +%s > deploy-backend/tmp/restart.txt
           cd deploy-backend && zip -rq ../deploy-backend.zip .
       - name: Upload & Extract Backend via cPanel API (HTTPS 2083)
@@ -89,11 +89,13 @@ jobs:
         run: npm run build -w frontend
       - name: Package & Zip Frontend Artifact
         run: |
-          mkdir -p deploy-frontend/tmp
+          mkdir -p deploy-frontend/tmp deploy-frontend/node_modules
           cp -r frontend/.next/standalone/frontend/.next deploy-frontend/.next
           cp -r frontend/.next/static deploy-frontend/.next/static
           cp frontend/.next/standalone/frontend/package.json deploy-frontend/package.json
           cp frontend/.next/standalone/frontend/server.js deploy-frontend/server.js
+          if [ -d frontend/.next/standalone/node_modules ]; then cp -rn frontend/.next/standalone/node_modules/. deploy-frontend/node_modules/; fi
+          if [ -d frontend/.next/standalone/frontend/node_modules ]; then cp -rn frontend/.next/standalone/frontend/node_modules/. deploy-frontend/node_modules/; fi
           if [ -d frontend/public ]; then cp -r frontend/public deploy-frontend/public; fi
           cp frontend/next.config.mjs deploy-frontend/next.config.mjs
           date +%s > deploy-frontend/tmp/restart.txt
