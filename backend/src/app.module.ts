@@ -1,12 +1,17 @@
 import { Controller, Get, Module, ServiceUnavailableException } from '@nestjs/common';
 import { ApiExcludeEndpoint, ApiOkResponse, ApiOperation, ApiProperty, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { AuthModule } from './auth/auth.module';
+import { CategoriesModule } from './categories/categories.module';
 import { readConfig } from './config';
 import { DatabaseService } from './database';
 import { DatabaseModule } from './database.module';
 import { ExplorerModule } from './explorer/explorer.module';
+import { LocationsModule } from './locations/locations.module';
+import { OpportunitiesModule } from './opportunities/opportunities.module';
 import { OrganizationModule } from './organizations/organization.module';
 import { PassportModule } from './passport/passport.module';
+import { ProgramsModule } from './programs/programs.module';
+import { SponsorshipModule } from './sponsorships/sponsorships.module';
 import { StorageModule } from './storage/storage.module';
 import { TaxonomyModule } from './taxonomy/taxonomy.module';
 import { UsersModule } from './users/users.module';
@@ -85,6 +90,11 @@ export class HealthController {
     ExplorerModule,
     StorageModule,
     PassportModule,
+    LocationsModule,
+    CategoriesModule,
+    ProgramsModule,
+    OpportunitiesModule,
+    SponsorshipModule,
   ],
   controllers: [RootController, HealthController],
 })
