@@ -1,0 +1,123 @@
+name: Production Deploy (DSN cPanel)
+
+on:
+  push:
+    branches:
+      - production
+  workflow_dispatch:
+
+jobs:
+  verify-and-migrate:
+    name: Verify & Migrate Database
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Run Drizzle Migrations
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -n "$DATABASE_URL" ]; then
+            npm run db:migrate -w backend
+          else
+            echo "DATABASE_URL secret not set; skipping migrations."
+          fi
+
+  deploy-backend:
+    name: Build & Deploy Backend (dsn-api.dbi.edu.ng)
+    needs: verify-and-migrate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - run: npm run build -w backend
+      - name: Package & Zip Backend Artifact
+        run: |
+          mkdir -p deploy-backend/tmp
+          cp -r backend/dist deploy-backend/dist
+          cp -r backend/drizzle deploy-backend/drizzle
+          node -e "const p=require('./backend/package.json'); delete p.devDependencies; p.scripts={start:'node dist/main.js'}; require('fs').writeFileSync('deploy-backend/package.json', JSON.stringify(p, null, 2));"
+          date +%s > deploy-backend/tmp/restart.txt
+          cd deploy-backend && zip -rq ../deploy-backend.zip .
+      - name: Upload & Extract Backend via cPanel API (HTTPS 2083)
+        env:
+          CPANEL_API_TOKEN: ${{ secrets.CPANEL_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          UPLOAD_RES=$(curl -sS -f \
+            -H "Authorization: cpanel dbi:${CPANEL_API_TOKEN}" \
+            -F "dir=dsn-api.dbi.edu.ng" \
+            -F "overwrite=1" \
+            -F "file-0=@deploy-backend.zip" \
+            "https://dbi.edu.ng:2083/execute/Fileman/upload_files")
+          node -e "const r=JSON.parse(process.argv[1]); if (r.status !== 1) { console.error(r); process.exit(1); }" "$UPLOAD_RES"
+
+          EXTRACT_RES=$(curl -sS -f \
+            -H "Authorization: cpanel dbi:${CPANEL_API_TOKEN}" \
+            "https://dbi.edu.ng:2083/json-api/cpanel?cpanel_jsonapi_apiversion=2&cpanel_jsonapi_module=Fileman&cpanel_jsonapi_func=fileop&op=extract&sourcefiles=deploy-backend.zip&dir=/home/dbi/dsn-api.dbi.edu.ng")
+          node -e "const r=JSON.parse(process.argv[1]); if (r.cpanelresult?.event?.result !== 1) { console.error(r); process.exit(1); }" "$EXTRACT_RES"
+
+          curl -sS \
+            -H "Authorization: cpanel dbi:${CPANEL_API_TOKEN}" \
+            "https://dbi.edu.ng:2083/json-api/cpanel?cpanel_jsonapi_apiversion=2&cpanel_jsonapi_module=Fileman&cpanel_jsonapi_func=fileop&op=unlink&sourcefiles=/home/dbi/dsn-api.dbi.edu.ng/deploy-backend.zip" > /dev/null
+
+  deploy-frontend:
+    name: Build & Deploy Frontend (dsn.dbi.edu.ng)
+    needs: verify-and-migrate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - name: Build Next.js Standalone for dsn.dbi.edu.ng
+        env:
+          NEXT_OUTPUT_STANDALONE: "true"
+          API_ORIGIN: "https://dsn-api.dbi.edu.ng"
+        run: npm run build -w frontend
+      - name: Package & Zip Frontend Artifact
+        run: |
+          mkdir -p deploy-frontend/tmp deploy-frontend/node_modules
+          cp -r frontend/.next/standalone/frontend/.next deploy-frontend/.next
+          cp -r frontend/.next/static deploy-frontend/.next/static
+          cp frontend/.next/standalone/frontend/package.json deploy-frontend/package.json
+          cp frontend/.next/standalone/frontend/server.js deploy-frontend/server.js
+          if [ -d frontend/.next/standalone/node_modules ]; then cp -rn frontend/.next/standalone/node_modules/. deploy-frontend/node_modules/; fi
+          if [ -d frontend/.next/standalone/frontend/node_modules ]; then cp -rn frontend/.next/standalone/frontend/node_modules/. deploy-frontend/node_modules/; fi
+          if [ -d frontend/public ]; then cp -r frontend/public deploy-frontend/public; fi
+          cp frontend/next.config.mjs deploy-frontend/next.config.mjs
+          date +%s > deploy-frontend/tmp/restart.txt
+          cd deploy-frontend && zip -rq ../deploy-frontend.zip .
+      - name: Upload & Extract Frontend via cPanel API (HTTPS 2083)
+        env:
+          CPANEL_API_TOKEN: ${{ secrets.CPANEL_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          UPLOAD_RES=$(curl -sS -f \
+            -H "Authorization: cpanel dbi:${CPANEL_API_TOKEN}" \
+            -F "dir=dsn.dbi.edu.ng" \
+            -F "overwrite=1" \
+            -F "file-0=@deploy-frontend.zip" \
+            "https://dbi.edu.ng:2083/execute/Fileman/upload_files")
+          node -e "const r=JSON.parse(process.argv[1]); if (r.status !== 1) { console.error(r); process.exit(1); }" "$UPLOAD_RES"
+
+          EXTRACT_RES=$(curl -sS -f \
+            -H "Authorization: cpanel dbi:${CPANEL_API_TOKEN}" \
+            "https://dbi.edu.ng:2083/json-api/cpanel?cpanel_jsonapi_apiversion=2&cpanel_jsonapi_module=Fileman&cpanel_jsonapi_func=fileop&op=extract&sourcefiles=deploy-frontend.zip&dir=/home/dbi/dsn.dbi.edu.ng")
+          node -e "const r=JSON.parse(process.argv[1]); if (r.cpanelresult?.event?.result !== 1) { console.error(r); process.exit(1); }" "$EXTRACT_RES"
+
+          curl -sS \
+            -H "Authorization: cpanel dbi:${CPANEL_API_TOKEN}" \
+            "https://dbi.edu.ng:2083/json-api/cpanel?cpanel_jsonapi_apiversion=2&cpanel_jsonapi_module=Fileman&cpanel_jsonapi_func=fileop&op=unlink&sourcefiles=/home/dbi/dsn.dbi.edu.ng/deploy-frontend.zip" > /dev/null

@@ -1,0 +1,133 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  ArrayMinSize,
+  IsArray,
+  IsBoolean,
+  IsEnum,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
+
+export class CreateSponsorshipDto {
+  @ApiProperty({ example: 'Legacy of Traditions' })
+  @IsString()
+  @MinLength(2)
+  @MaxLength(200)
+  sponsorName!: string;
+
+  @ApiProperty({ enum: ['ORGANIZATION', 'INDIVIDUAL'], default: 'ORGANIZATION' })
+  @IsEnum(['ORGANIZATION', 'INDIVIDUAL'])
+  sponsorType!: 'ORGANIZATION' | 'INDIVIDUAL';
+
+  @ApiPropertyOptional({ description: 'Optional organization ID if sponsoring on behalf of an organization' })
+  @IsOptional()
+  @IsUUID()
+  organizationId?: string;
+
+  @ApiProperty({ example: 15000000, description: 'Pledged sponsorship amount in Nigerian Naira (NGN)' })
+  @IsInt()
+  @Min(1000)
+  amountNgn!: number;
+
+  @ApiProperty({ type: [String], description: 'One or more program UUIDs to sponsor' })
+  @IsArray()
+  @ArrayMinSize(1)
+  @IsUUID('4', { each: true })
+  programIds!: string[];
+
+  @ApiPropertyOptional({ example: 'Delta' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  targetState?: string;
+
+  @ApiPropertyOptional({ example: 'Warri North' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  targetLga?: string;
+
+  @ApiPropertyOptional({ example: 'Benin River' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  targetLocationLabel?: string;
+
+  @ApiProperty({ example: 200, minimum: 1 })
+  @IsInt()
+  @Min(1)
+  targetBeneficiaries!: number;
+
+  @ApiPropertyOptional({ example: '18-34' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  ageRangeLabel?: string;
+
+  @ApiPropertyOptional({
+    default: true,
+    description: 'When true (default), sponsored candidates can see this sponsor name on their profile',
+  })
+  @IsOptional()
+  @IsBoolean()
+  sponsorVisibilityEnabled?: boolean;
+
+  @ApiPropertyOptional({ maxLength: 1000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  notes?: string;
+}
+
+export class ConfirmSponsorshipPaymentDto {
+  @ApiPropertyOptional({ example: 'DBI-PAY-2026-0001' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  paymentReference?: string;
+
+  @ApiPropertyOptional({ maxLength: 1000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  notes?: string;
+}
+
+export class AddSponsoredCandidateDto {
+  @ApiProperty({ description: 'Cohort UUID belonging to one of the sponsored programs' })
+  @IsUUID()
+  cohortId!: string;
+
+  @ApiProperty({ description: 'Talent user UUID to nominate/enroll' })
+  @IsUUID()
+  userId!: string;
+
+  @ApiPropertyOptional({ example: '18-24' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  ageBand?: string;
+
+  @ApiPropertyOptional({ maxLength: 500 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  notes?: string;
+}
+
+export class UpdateSponsoredCandidateDto {
+  @ApiProperty({ enum: ['ENROLLED', 'IN_PROGRESS', 'COMPLETED'] })
+  @IsEnum(['ENROLLED', 'IN_PROGRESS', 'COMPLETED'])
+  status!: 'ENROLLED' | 'IN_PROGRESS' | 'COMPLETED';
+}
+
+export class UpdateSponsorVisibilityDto {
+  @ApiProperty({ description: 'Toggle whether sponsored candidates can see the sponsor name' })
+  @IsBoolean()
+  sponsorVisibilityEnabled!: boolean;
+}

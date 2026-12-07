@@ -13,6 +13,7 @@ import {
 } from '../schema';
 import { UpdateCommunicationPreferencesDto, UpdateMeDto } from './users.dto';
 import { canCompleteOnboarding, DEFAULT_COMMUNICATION_PREFERENCES } from './users.policy';
+import { validateNigerianStateAndLga } from '../locations/data/nigeria-states-lgas.data';
 
 @Injectable()
 export class UsersService {
@@ -50,6 +51,9 @@ export class UsersService {
       profile: {
         displayName: profile?.displayName ?? null,
         location: profile?.location ?? null,
+        state: profile?.state ?? null,
+        lga: profile?.lga ?? null,
+        ageBand: profile?.ageBand ?? null,
       },
       onboarding: {
         primaryGoal: profile?.primaryGoal ?? null,
@@ -71,9 +75,31 @@ export class UsersService {
       throw new BadRequestException('Choose a primary goal before completing onboarding');
     }
 
+    let resolvedState = existing?.state ?? null;
+    let resolvedLga = existing?.lga ?? null;
+    let derivedLocation: string | undefined;
+
+    if (input.state !== undefined || input.lga !== undefined) {
+      const nextState = input.state !== undefined ? input.state : existing?.state;
+      const nextLga = input.lga !== undefined
+        ? input.lga
+        : (input.state !== undefined && input.state !== existing?.state ? null : existing?.lga);
+      const checked = validateNigerianStateAndLga(nextState, nextLga);
+      if (checked.error) throw new BadRequestException(checked.error);
+      resolvedState = checked.state;
+      resolvedLga = checked.lga;
+      if (input.location === undefined && resolvedState) {
+        derivedLocation = resolvedLga ? `${resolvedLga}, ${resolvedState}` : resolvedState;
+      }
+    }
+
     const values = {
       ...(input.displayName !== undefined && { displayName: input.displayName }),
-      ...(input.location !== undefined && { location: input.location }),
+      ...(input.location !== undefined
+        ? { location: input.location }
+        : (derivedLocation !== undefined ? { location: derivedLocation } : {})),
+      ...((input.state !== undefined || input.lga !== undefined) && { state: resolvedState, lga: resolvedLga }),
+      ...(input.ageBand !== undefined && { ageBand: input.ageBand }),
       ...(input.primaryGoal !== undefined && { primaryGoal: input.primaryGoal }),
       ...(input.persona !== undefined && { persona: input.persona }),
       ...(input.targetOccupation !== undefined && { targetOccupation: input.targetOccupation }),

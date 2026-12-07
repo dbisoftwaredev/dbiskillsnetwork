@@ -7,8 +7,15 @@ export function setupSwagger(app: INestApplication, env: NodeJS.ProcessEnv = pro
 
   const options = new DocumentBuilder()
     .setTitle('Digital Stem League API')
-    .setDescription('Versioned API for Digital Stem League identity, talent, and organization services.')
-    .setVersion('1.0.0')
+    .setDescription(
+      'Versioned API for DBI Skills Network & Digital Stem League: identity, Nigeria state/LGA locations, Telecomms/Tech/ICT categories, courses & cohorts, multi-category opportunities, direct sponsorships, passport, storage, and organization services.',
+    )
+    .setVersion('1.1.0')
+    .addTag('Locations', 'Nigeria 37-state & 774-LGA reference endpoints')
+    .addTag('Categories', 'Telecomms, Tech, and ICT skill & program categories')
+    .addTag('Programs & Courses', 'Digital Stem League courses, scheduled cohorts, and trainee tracking')
+    .addTag('Opportunities', 'Multi-category jobs, internships, apprenticeships, and 1-click free apply')
+    .addTag('Sponsorships', 'Direct sponsorships, candidate management, visibility controls, and showcase impact reports')
     .addBearerAuth()
     .build();
   const document = SwaggerModule.createDocument(app, options);
