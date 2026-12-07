@@ -25,6 +25,23 @@ export class UpdateMeDto {
   @MaxLength(120)
   location?: string;
 
+  @ApiPropertyOptional({ example: 'Oyo', maxLength: 80, description: 'Nigerian state name or code (e.g. Oyo, LA, FC)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  state?: string;
+
+  @ApiPropertyOptional({ example: 'Ibadan North', maxLength: 120, description: 'Nigerian LGA belonging to the selected state' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  lga?: string;
+
+  @ApiPropertyOptional({ enum: ['18-24', '25-34', '35+'], description: 'Age band for anonymized impact reporting' })
+  @IsOptional()
+  @IsIn(['18-24', '25-34', '35+'])
+  ageBand?: string;
+
   @ApiPropertyOptional({ enum: ONBOARDING_GOALS, description: '"What would you like to achieve?"' })
   @IsOptional()
   @IsIn(ONBOARDING_GOALS)

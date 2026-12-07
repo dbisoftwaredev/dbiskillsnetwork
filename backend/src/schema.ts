@@ -1,6 +1,7 @@
 import {
   boolean,
   index,
+  integer,
   jsonb,
   numeric,
   pgEnum,
@@ -198,6 +199,9 @@ export const userProfiles = pgTable('user_profiles', {
   userId: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
   displayName: varchar('display_name', { length: 120 }),
   location: varchar('location', { length: 120 }),
+  state: varchar('state', { length: 80 }),
+  lga: varchar('lga', { length: 120 }),
+  ageBand: varchar('age_band', { length: 24 }),
   primaryGoal: onboardingGoalEnum('primary_goal'),
   persona: talentPersonaEnum('persona'),
   targetOccupation: varchar('target_occupation', { length: 120 }),
@@ -377,7 +381,170 @@ export const passportSkills = pgTable('passport_skills', {
   index('passport_skills_user_idx').on(table.userId),
 ]);
 
+export const categorySectorEnum = pgEnum('category_sector', ['TELECOMMS', 'TECH', 'ICT']);
+export const cohortStatusEnum = pgEnum('cohort_status', ['UPCOMING', 'ACTIVE', 'COMPLETED']);
+export const enrollmentStatusEnum = pgEnum('enrollment_status', ['ENROLLED', 'IN_PROGRESS', 'COMPLETED']);
+export const opportunityTypeEnum = pgEnum('opportunity_type', ['JOB', 'INTERNSHIP', 'APPRENTICESHIP', 'SPONSORED_SEAT']);
+export const sponsorshipStatusEnum = pgEnum('sponsorship_status', ['PLEDGED', 'CONFIRMED_BY_DBI', 'ACTIVE', 'COMPLETED']);
+
+export const categories = pgTable('categories', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  slug: varchar('slug', { length: 100 }).notNull(),
+  name: varchar('name', { length: 120 }).notNull(),
+  sector: categorySectorEnum('sector').notNull(),
+  description: varchar('description', { length: 500 }).notNull(),
+  isActive: boolean('is_active').default(true).notNull(),
+  createdByUserId: uuid('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex('categories_slug_unique').on(table.slug),
+  index('categories_sector_idx').on(table.sector),
+]);
+
+export const programs = pgTable('programs', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  slug: varchar('slug', { length: 100 }).notNull(),
+  title: varchar('title', { length: 160 }).notNull(),
+  description: varchar('description', { length: 1000 }).notNull(),
+  level: varchar('level', { length: 40 }).default('FOUNDATION').notNull(),
+  isActive: boolean('is_active').default(true).notNull(),
+  createdByUserId: uuid('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex('programs_slug_unique').on(table.slug),
+]);
+
+export const programCategories = pgTable('program_categories', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  programId: uuid('program_id').notNull().references(() => programs.id, { onDelete: 'cascade' }),
+  categoryId: uuid('category_id').notNull().references(() => categories.id, { onDelete: 'cascade' }),
+}, (table) => [
+  uniqueIndex('program_categories_unique').on(table.programId, table.categoryId),
+  index('program_categories_category_idx').on(table.categoryId),
+]);
+
+export const programCohorts = pgTable('program_cohorts', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  programId: uuid('program_id').notNull().references(() => programs.id, { onDelete: 'cascade' }),
+  title: varchar('title', { length: 160 }).notNull(),
+  status: cohortStatusEnum('status').default('UPCOMING').notNull(),
+  startDate: varchar('start_date', { length: 20 }).notNull(),
+  endDate: varchar('end_date', { length: 20 }),
+  state: varchar('state', { length: 80 }).notNull(),
+  lga: varchar('lga', { length: 120 }).notNull(),
+  venue: varchar('venue', { length: 200 }),
+  capacity: smallint('capacity').default(50).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('program_cohorts_program_idx').on(table.programId),
+  index('program_cohorts_status_idx').on(table.status),
+]);
+
+export const opportunities = pgTable('opportunities', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  organizationId: uuid('organization_id').references(() => organizations.id, { onDelete: 'set null' }),
+  postedByUserId: uuid('posted_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  title: varchar('title', { length: 160 }).notNull(),
+  description: varchar('description', { length: 1500 }).notNull(),
+  type: opportunityTypeEnum('type').default('JOB').notNull(),
+  state: varchar('state', { length: 80 }),
+  lga: varchar('lga', { length: 120 }),
+  remote: boolean('remote').default(false).notNull(),
+  isActive: boolean('is_active').default(true).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('opportunities_org_idx').on(table.organizationId),
+  index('opportunities_type_idx').on(table.type),
+]);
+
+export const opportunityCategories = pgTable('opportunity_categories', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  opportunityId: uuid('opportunity_id').notNull().references(() => opportunities.id, { onDelete: 'cascade' }),
+  categoryId: uuid('category_id').notNull().references(() => categories.id, { onDelete: 'cascade' }),
+}, (table) => [
+  uniqueIndex('opportunity_categories_unique').on(table.opportunityId, table.categoryId),
+  index('opportunity_categories_category_idx').on(table.categoryId),
+]);
+
+export const opportunityApplications = pgTable('opportunity_applications', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  opportunityId: uuid('opportunity_id').notNull().references(() => opportunities.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  disclosureConsent: boolean('disclosure_consent').default(true).notNull(),
+  note: varchar('note', { length: 500 }),
+  status: varchar('status', { length: 32 }).default('SUBMITTED').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex('opportunity_applications_unique').on(table.opportunityId, table.userId),
+  index('opportunity_applications_user_idx').on(table.userId),
+]);
+
+export const sponsorships = pgTable('sponsorships', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  slug: varchar('slug', { length: 100 }),
+  sponsorName: varchar('sponsor_name', { length: 160 }).notNull(),
+  sponsorType: varchar('sponsor_type', { length: 32 }).default('ORGANIZATION').notNull(),
+  organizationId: uuid('organization_id').references(() => organizations.id, { onDelete: 'set null' }),
+  ownerUserId: uuid('owner_user_id').references(() => users.id, { onDelete: 'set null' }),
+  amountNgn: integer('amount_ngn').default(0).notNull(),
+  targetState: varchar('target_state', { length: 80 }),
+  targetLga: varchar('target_lga', { length: 120 }),
+  targetLocationLabel: varchar('target_location_label', { length: 160 }),
+  targetBeneficiaries: integer('target_beneficiaries').default(0).notNull(),
+  ageRangeLabel: varchar('age_range_label', { length: 40 }),
+  programCount: smallint('program_count').default(1).notNull(),
+  sponsorVisibilityEnabled: boolean('sponsor_visibility_enabled').default(true).notNull(),
+  isShowcase: boolean('is_showcase').default(false).notNull(),
+  status: sponsorshipStatusEnum('status').default('PLEDGED').notNull(),
+  paymentReference: varchar('payment_reference', { length: 120 }),
+  confirmedByUserId: uuid('confirmed_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+  notes: varchar('notes', { length: 1000 }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex('sponsorships_slug_unique').on(table.slug),
+  index('sponsorships_org_idx').on(table.organizationId),
+  index('sponsorships_owner_idx').on(table.ownerUserId),
+]);
+
+export const sponsorshipPrograms = pgTable('sponsorship_programs', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  sponsorshipId: uuid('sponsorship_id').notNull().references(() => sponsorships.id, { onDelete: 'cascade' }),
+  programId: uuid('program_id').notNull().references(() => programs.id, { onDelete: 'cascade' }),
+}, (table) => [
+  uniqueIndex('sponsorship_programs_unique').on(table.sponsorshipId, table.programId),
+]);
+
+export const programEnrollments = pgTable('program_enrollments', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  cohortId: uuid('cohort_id').notNull().references(() => programCohorts.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  sponsorshipId: uuid('sponsorship_id').references(() => sponsorships.id, { onDelete: 'set null' }),
+  status: enrollmentStatusEnum('status').default('ENROLLED').notNull(),
+  ageBand: varchar('age_band', { length: 24 }),
+  notes: varchar('notes', { length: 500 }),
+  enrolledAt: timestamp('enrolled_at', { withTimezone: true }).defaultNow().notNull(),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
+}, (table) => [
+  uniqueIndex('program_enrollments_cohort_user_unique').on(table.cohortId, table.userId),
+  index('program_enrollments_user_idx').on(table.userId),
+  index('program_enrollments_sponsorship_idx').on(table.sponsorshipId),
+]);
+
 export const schema = {
+  categories,
+  programs,
+  programCategories,
+  programCohorts,
+  opportunities,
+  opportunityCategories,
+  opportunityApplications,
+  sponsorships,
+  sponsorshipPrograms,
+  programEnrollments,
   taxonomyDomains,
   skills,
   roleBenchmarks,
