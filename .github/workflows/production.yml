@@ -30,7 +30,7 @@ jobs:
           fi
 
   deploy-backend:
-    name: Build & FTP Deploy Backend (dsn-api.dbi.edu.ng)
+    name: Build & Deploy Backend (dsn-api.dbi.edu.ng)
     needs: verify-and-migrate
     runs-on: ubuntu-latest
     steps:
@@ -41,32 +41,39 @@ jobs:
           cache: "npm"
       - run: npm ci
       - run: npm run build -w backend
-      - name: Package Backend Artifact & Passenger Restart Trigger
+      - name: Package & Zip Backend Artifact
         run: |
           mkdir -p deploy-backend/tmp
           cp -r backend/dist deploy-backend/dist
           cp -r backend/drizzle deploy-backend/drizzle
           cp backend/package.json deploy-backend/package.json
           date +%s > deploy-backend/tmp/restart.txt
-      - name: FTP Deploy Backend
-        uses: SamKirkland/FTP-Deploy-Action@4.3.2
-        with:
-          server: ftp.dbi.edu.ng
-          username: dsn_api_admin@dsn-api.dbi.edu.ng
-          password: ${{ secrets.DSN_BE_FTP_PASSWORD }}
-          local-dir: ./deploy-backend/
-          protocol: ftp
-          port: 21
-          timeout: 60000
-          exclude: |
-            **/.git*
-            **/.git*/**
-            **/node_modules/**
-            **/.env*
+          cd deploy-backend && zip -rq ../deploy-backend.zip .
+      - name: Upload & Extract Backend via cPanel API (HTTPS 2083)
+        env:
+          CPANEL_API_TOKEN: ${{ secrets.CPANEL_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          UPLOAD_RES=$(curl -sS -f \
+            -H "Authorization: cpanel dbi:${CPANEL_API_TOKEN}" \
+            -F "dir=dsn-api.dbi.edu.ng" \
+            -F "overwrite=1" \
+            -F "file-0=@deploy-backend.zip" \
+            "https://dbi.edu.ng:2083/execute/Fileman/upload_files")
+          node -e "const r=JSON.parse(process.argv[1]); if (r.status !== 1) { console.error(r); process.exit(1); }" "$UPLOAD_RES"
+
+          EXTRACT_RES=$(curl -sS -f \
+            -H "Authorization: cpanel dbi:${CPANEL_API_TOKEN}" \
+            "https://dbi.edu.ng:2083/json-api/cpanel?cpanel_jsonapi_apiversion=2&cpanel_jsonapi_module=Fileman&cpanel_jsonapi_func=fileop&op=extract&sourcefiles=deploy-backend.zip&dir=/home/dbi/dsn-api.dbi.edu.ng")
+          node -e "const r=JSON.parse(process.argv[1]); if (r.cpanelresult?.event?.result !== 1) { console.error(r); process.exit(1); }" "$EXTRACT_RES"
+
+          curl -sS \
+            -H "Authorization: cpanel dbi:${CPANEL_API_TOKEN}" \
+            "https://dbi.edu.ng:2083/json-api/cpanel?cpanel_jsonapi_apiversion=2&cpanel_jsonapi_module=Fileman&cpanel_jsonapi_func=fileop&op=unlink&sourcefiles=/home/dbi/dsn-api.dbi.edu.ng/deploy-backend.zip" > /dev/null
 
   deploy-frontend:
-    name: Build & FTP Deploy Frontend (dsn.dbi.edu.ng)
-    needs: [verify-and-migrate, deploy-backend]
+    name: Build & Deploy Frontend (dsn.dbi.edu.ng)
+    needs: verify-and-migrate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -80,26 +87,35 @@ jobs:
           NEXT_OUTPUT_STANDALONE: "true"
           API_ORIGIN: "https://dsn-api.dbi.edu.ng"
         run: npm run build -w frontend
-      - name: Package Frontend Artifact & Passenger Restart Trigger
+      - name: Package & Zip Frontend Artifact
         run: |
-          mkdir -p deploy-frontend/.next deploy-frontend/tmp
-          cp -r frontend/.next/standalone/frontend/. deploy-frontend/
+          mkdir -p deploy-frontend/tmp
+          cp -r frontend/.next/standalone/frontend/.next deploy-frontend/.next
           cp -r frontend/.next/static deploy-frontend/.next/static
+          cp frontend/.next/standalone/frontend/package.json deploy-frontend/package.json
+          cp frontend/.next/standalone/frontend/server.js deploy-frontend/server.js
           if [ -d frontend/public ]; then cp -r frontend/public deploy-frontend/public; fi
           cp frontend/next.config.mjs deploy-frontend/next.config.mjs
           date +%s > deploy-frontend/tmp/restart.txt
-      - name: FTP Deploy Frontend
-        uses: SamKirkland/FTP-Deploy-Action@4.3.2
-        with:
-          server: ftp.dbi.edu.ng
-          username: dsn_admin@dsn.dbi.edu.ng
-          password: ${{ secrets.DSN_FE_FTP_PASSWORD }}
-          local-dir: ./deploy-frontend/
-          protocol: ftp
-          port: 21
-          timeout: 60000
-          exclude: |
-            **/.git*
-            **/.git*/**
-            **/node_modules/**
-            **/.env*
+          cd deploy-frontend && zip -rq ../deploy-frontend.zip .
+      - name: Upload & Extract Frontend via cPanel API (HTTPS 2083)
+        env:
+          CPANEL_API_TOKEN: ${{ secrets.CPANEL_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          UPLOAD_RES=$(curl -sS -f \
+            -H "Authorization: cpanel dbi:${CPANEL_API_TOKEN}" \
+            -F "dir=dsn.dbi.edu.ng" \
+            -F "overwrite=1" \
+            -F "file-0=@deploy-frontend.zip" \
+            "https://dbi.edu.ng:2083/execute/Fileman/upload_files")
+          node -e "const r=JSON.parse(process.argv[1]); if (r.status !== 1) { console.error(r); process.exit(1); }" "$UPLOAD_RES"
+
+          EXTRACT_RES=$(curl -sS -f \
+            -H "Authorization: cpanel dbi:${CPANEL_API_TOKEN}" \
+            "https://dbi.edu.ng:2083/json-api/cpanel?cpanel_jsonapi_apiversion=2&cpanel_jsonapi_module=Fileman&cpanel_jsonapi_func=fileop&op=extract&sourcefiles=deploy-frontend.zip&dir=/home/dbi/dsn.dbi.edu.ng")
+          node -e "const r=JSON.parse(process.argv[1]); if (r.cpanelresult?.event?.result !== 1) { console.error(r); process.exit(1); }" "$EXTRACT_RES"
+
+          curl -sS \
+            -H "Authorization: cpanel dbi:${CPANEL_API_TOKEN}" \
+            "https://dbi.edu.ng:2083/json-api/cpanel?cpanel_jsonapi_apiversion=2&cpanel_jsonapi_module=Fileman&cpanel_jsonapi_func=fileop&op=unlink&sourcefiles=/home/dbi/dsn.dbi.edu.ng/deploy-frontend.zip" > /dev/null

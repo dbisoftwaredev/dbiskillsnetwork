@@ -33,3 +33,6 @@ playwright-report/
 test-results/
 *.log
 .neon
+deploy-backend/
+deploy-frontend/
+deploy-*.zip
