@@ -15,7 +15,7 @@ export class RootController {
   welcome() {
     const swaggerEnabled = readConfig().swaggerEnabled;
     return {
-      service: 'DBI Skills Network API',
+      service: 'Digital Stem League API',
       status: 'ok',
       version: '1.0.0',
       endpoints: {

@@ -36,6 +36,9 @@ declare global {
   }
 }
 
+// The Google option is shown only once a client ID is configured; until then the forms offer email alone.
+const GOOGLE_ENABLED = Boolean(process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID);
+
 function GoogleAuthButton({ mode }: { mode: 'SIGN_IN' | 'SIGN_UP' }) {
   const container = useRef<HTMLDivElement>(null);
   const submitter = useRef<HTMLButtonElement>(null);
@@ -91,7 +94,7 @@ function GoogleAuthButton({ mode }: { mode: 'SIGN_IN' | 'SIGN_UP' }) {
     return () => { active = false; };
   }, [clientId]);
 
-  if (!clientId) return <p className="ui-muted">Google sign-in is not configured yet.</p>;
+  if (!clientId) return null;
   return (
     <div className="ui-google-auth">
       {error ? <Alert tone="info">{error}</Alert> : null}
@@ -129,8 +132,7 @@ export function SignUpForm() {
         <CheckField name="privacy" required error={f.privacy}>I’ve read the <a href="/legal/privacy" target="_blank" rel="noopener">Privacy Notice</a> and understand how my data is used</CheckField>
         <CheckField name="marketing">Send me occasional news about programmes and opportunities <span className="ui-muted">(optional)</span></CheckField>
       </div>
-      <p className="ui-muted ui-center">Or create an account with</p>
-      <GoogleAuthButton mode="SIGN_UP" />
+      {GOOGLE_ENABLED ? <><p className="ui-muted ui-center">Or create an account with</p><GoogleAuthButton mode="SIGN_UP" /></> : null}
       <SubmitButton pendingLabel="Creating account…">Create account</SubmitButton>
     </form>
   );
@@ -143,7 +145,7 @@ export function AccountTypeForm() {
     <form action={action} className="ui-form" noValidate>
       {state.error ? <Alert>{state.error}</Alert> : null}
       <fieldset className={`ui-choices${f.accountType ? ' has-error' : ''}`} aria-describedby={f.accountType ? 'account-type-error' : undefined}>
-        <legend>How will you use DBI Skills Network?</legend>
+        <legend>How will you use Digital Stem League?</legend>
         <label className="ui-choice">
           <input type="radio" name="accountType" value="TALENT" defaultChecked />
           <span className="ui-choice-text"><strong>As an individual</strong><span>Build my skills and career</span></span>
@@ -169,8 +171,7 @@ export function SignInForm({ next, email }: { next: string; email?: string }) {
       <TextField name="email" label="Email" type="email" autoComplete="email" required maxLength={254}
         defaultValue={state.values?.email ?? email} error={f.email} autoFocus />
       <PasswordField error={f.password} aside={<a className="ui-label-link" href="/auth/forgot-password">Forgot password?</a>} />
-      <p className="ui-muted ui-center">Or sign in with</p>
-      <GoogleAuthButton mode="SIGN_IN" />
+      {GOOGLE_ENABLED ? <><p className="ui-muted ui-center">Or sign in with</p><GoogleAuthButton mode="SIGN_IN" /></> : null}
       <SubmitButton pendingLabel="Signing in…">Sign in</SubmitButton>
     </form>
   );

@@ -2,9 +2,9 @@ import type { ReactNode } from 'react';
 
 export function Brand() {
   return (
-    <a className="ui-brand" href="/" aria-label="DBI Skills Network home">
+    <a className="ui-brand" href="/" aria-label="Digital Stem League home">
       <img src="/images/dbi-logo.png" alt="" width={28} height={28} />
-      <span>DBI Skills Network</span>
+      <span>Digital Stem League</span>
     </a>
   );
 }

@@ -6,7 +6,7 @@ import { DEMO_ENABLED } from '../../../lib/demo';
 import { readAccountSetupToken, readSession } from '../../../lib/session';
 import { AccountTypeForm } from '../forms';
 
-export const metadata: Metadata = { title: 'Choose how to use your account · DBI Skills Network' };
+export const metadata: Metadata = { title: 'Choose how to use your account · Digital Stem League' };
 
 export default async function ChooseAccountPage() {
   const [setupToken, session] = await Promise.all([readAccountSetupToken(), readSession()]);

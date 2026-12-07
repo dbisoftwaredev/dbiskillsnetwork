@@ -4,7 +4,7 @@ import { Heading, Icon } from '../../../components/ui';
 import { homeFor, readChallenge, requireSession } from '../../../lib/session';
 import { ConfirmMfaForm, StartMfaForm } from '../../auth/forms';
 
-export const metadata: Metadata = { title: 'Security · DBI Skills Network' };
+export const metadata: Metadata = { title: 'Security · Digital Stem League' };
 
 export default async function SecurityPage({ searchParams }: { searchParams: Promise<{ step?: string }> }) {
   const session = await requireSession('/account/security');

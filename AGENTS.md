@@ -1,6 +1,6 @@
 # AGENTS.md — Multi-Agent & Contributor Operational Guide
 
-Welcome to the **DBI Skills Network** repository. Every AI coding agent and human contributor **must read this file first** before planning, editing code, running migrations, or merging branches.
+Welcome to the **Digital Stem League** repository. Every AI coding agent and human contributor **must read this file first** before planning, editing code, running migrations, or merging branches.
 
 ---
 

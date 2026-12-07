@@ -45,7 +45,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env) {
     googleClientId,
     brevoApiKey,
     brevoFromEmail,
-    brevoFromName: env.BREVO_FROM_NAME?.trim() || 'DBI Skills Network',
+    brevoFromName: env.BREVO_FROM_NAME?.trim() || 'Digital Stem League',
     termsVersion,
     privacyVersion,
     swaggerEnabled: swaggerSetting === 'true' || (environment !== 'production' && swaggerSetting !== 'false'),

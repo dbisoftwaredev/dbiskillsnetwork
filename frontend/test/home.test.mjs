@@ -12,11 +12,10 @@ test('preview offers a working journey anchor and labels illustrative people and
   const html = renderToStaticMarkup(createElement(Home));
   assert.match(html, /href="#journey"/);
   assert.match(html, /id="journey"/);
-  assert.match(html, /Illustrative profiles · stand-in photos/);
-  assert.match(html, /Example data from a sample profile/);
   assert.match(html, /Skip to content/);
   assert.match(html, /id="main"/);
   assert.doesNotMatch(html, /class="band/);
+  assert.doesNotMatch(html, /Example data from a sample profile/);
 });
 
 test('hero has no rotating role pill and animated text stays accessible', () => {
@@ -24,6 +23,6 @@ test('hero has no rotating role pill and animated text stays accessible', () => 
   assert.doesNotMatch(html, /class="ticker|class="rot"/);
   // Scroll-scrubbed paragraph exposes the whole sentence as its label.
   assert.match(html, /class="scrub" aria-label="Employers and operators search verified capability/);
-  // Decorative spinning badge is hidden.
-  assert.match(html, /class="badge" aria-hidden="true"/);
+  assert.doesNotMatch(html, /class="badge"/);
+  assert.doesNotMatch(html, /class="hero-cast|class="faces-wrap/);
 });

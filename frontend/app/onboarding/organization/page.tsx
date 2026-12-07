@@ -6,7 +6,7 @@ import { api, type Organization } from '../../../lib/api';
 import { requireSession } from '../../../lib/session';
 import { CreateOrganizationForm } from '../../organization/forms';
 
-export const metadata: Metadata = { title: 'Set up your workspace · DBI Skills Network' };
+export const metadata: Metadata = { title: 'Set up your workspace · Digital Stem League' };
 
 export default async function OrganizationOnboarding() {
   const session = await requireSession('/onboarding/organization');

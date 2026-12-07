@@ -22,7 +22,7 @@ test('Swagger serves the versioned API contract outside production and base rout
       endpoints: { health: string; readiness: string };
       docs: { swaggerUi: string; openApiJson: string } | null;
     };
-    assert.equal(welcome.service, 'DBI Skills Network API');
+    assert.equal(welcome.service, 'Digital Stem League API');
     assert.equal(welcome.status, 'ok');
     assert.equal(welcome.endpoints.health, '/api/v1/health');
     assert.equal(welcome.docs?.swaggerUi, '/api/docs');
@@ -38,7 +38,7 @@ test('Swagger serves the versioned API contract outside production and base rout
       }>>;
       components: { schemas: Record<string, { properties?: Record<string, { pattern?: string }> }> };
     };
-    assert.equal(document.info.title, 'DBI Skills Network API');
+    assert.equal(document.info.title, 'Digital Stem League API');
     const signup = document.paths['/api/v1/auth/signup']?.post;
     assert.equal(signup?.summary, 'Register an account and send an email verification link');
     assert.equal(signup?.requestBody?.content?.['application/json']?.schema?.$ref, '#/components/schemas/SignUpDto');

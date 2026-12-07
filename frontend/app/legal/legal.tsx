@@ -13,7 +13,7 @@ export function LegalPage({ title }: { title: string }) {
           <div>The final {title} is being prepared by Digital Bridge Institute and will be published here before public launch.</div>
         </div>
         <p className="ui-lede">Questions in the meantime can be sent to Digital Bridge Institute through its official channels.</p>
-        <p><a href="/">← Back to DBI Skills Network</a></p>
+        <p><a href="/">← Back to Digital Stem League</a></p>
       </main>
     </div>
   );

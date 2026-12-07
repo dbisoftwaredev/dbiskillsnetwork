@@ -3,7 +3,7 @@ import { AuthShell } from '../../../components/shells';
 import { Heading } from '../../../components/ui';
 import { ForgotPasswordForm } from '../forms';
 
-export const metadata: Metadata = { title: 'Reset your password · DBI Skills Network' };
+export const metadata: Metadata = { title: 'Reset your password · Digital Stem League' };
 
 export default function ForgotPasswordPage() {
   return (

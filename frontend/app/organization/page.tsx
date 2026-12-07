@@ -7,7 +7,7 @@ import { canManageRole, ROLE_LABELS, VERIFICATION_LABELS, type InviteRole } from
 import { requireSession } from '../../lib/session';
 import { EditOrganizationForm, InviteForm, RemoveMemberButton } from './forms';
 
-export const metadata: Metadata = { title: 'Workspace · DBI Skills Network' };
+export const metadata: Metadata = { title: 'Workspace · Digital Stem League' };
 
 const dateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 

@@ -6,8 +6,8 @@ export function setupSwagger(app: INestApplication, env: NodeJS.ProcessEnv = pro
   if (!readConfig(env).swaggerEnabled) return;
 
   const options = new DocumentBuilder()
-    .setTitle('DBI Skills Network API')
-    .setDescription('Versioned API for DBI Skills Network identity, talent, and organization services.')
+    .setTitle('Digital Stem League API')
+    .setDescription('Versioned API for Digital Stem League identity, talent, and organization services.')
     .setVersion('1.0.0')
     .addBearerAuth()
     .build();
