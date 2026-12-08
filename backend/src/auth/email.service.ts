@@ -9,15 +9,15 @@ export class AuthEmailService {
     verificationUrl.searchParams.set('token', token);
     const link = verificationUrl.toString();
     await this.send(to, {
-      subject: 'Verify your DBI Skills Network account',
+      subject: 'Verify your Digital Stem League account',
       textContent: `Verify your email address: ${link}`,
-      htmlContent: `<p>Verify your email address to activate your DBI Skills Network account.</p><p><a href="${link.replaceAll('&', '&amp;')}">Verify email</a></p>`,
+      htmlContent: `<p>Verify your email address to activate your Digital Stem League account.</p><p><a href="${link.replaceAll('&', '&amp;')}">Verify email</a></p>`,
     });
   }
 
   async sendMfaCode(to: string, code: string): Promise<void> {
     await this.send(to, {
-      subject: 'Your DBI Skills Network verification code',
+      subject: 'Your Digital Stem League verification code',
       textContent: `Your verification code is ${code}. It expires in five minutes. Do not share this code with anyone.`,
       htmlContent: `<p>Your verification code is:</p><p style="font-size:24px;font-weight:bold;letter-spacing:4px">${code}</p><p>It expires in five minutes. Do not share this code with anyone.</p>`,
     });
@@ -29,7 +29,7 @@ export class AuthEmailService {
     resetUrl.searchParams.set('token', token);
     const link = resetUrl.toString();
     await this.send(to, {
-      subject: 'Reset your DBI Skills Network password',
+      subject: 'Reset your Digital Stem League password',
       textContent: `Use this link to reset your password. It expires in one hour: ${link}`,
       htmlContent: `<p>Use this link to reset your password. It expires in one hour:</p><p><a href="${link.replaceAll('&', '&amp;')}">Reset password</a></p>`,
     });
@@ -48,9 +48,9 @@ export class AuthEmailService {
       "'": '&#39;',
     })[character] ?? character);
     await this.send(to, {
-      subject: `Invitation to join ${organizationName} on DBI Skills Network`,
-      textContent: `You have been invited to join ${organizationName} on DBI Skills Network. Sign in with this email address to accept: ${link}`,
-      htmlContent: `<p>You have been invited to join ${safeOrganizationName} on DBI Skills Network.</p><p><a href="${link.replaceAll('&', '&amp;')}">Sign in to accept the invitation</a></p>`,
+      subject: `Invitation to join ${organizationName} on Digital Stem League`,
+      textContent: `You have been invited to join ${organizationName} on Digital Stem League. Sign in with this email address to accept: ${link}`,
+      htmlContent: `<p>You have been invited to join ${safeOrganizationName} on Digital Stem League.</p><p><a href="${link.replaceAll('&', '&amp;')}">Sign in to accept the invitation</a></p>`,
     });
   }
 

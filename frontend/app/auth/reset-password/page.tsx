@@ -3,7 +3,7 @@ import { AuthShell, SentState } from '../../../components/shells';
 import { Heading } from '../../../components/ui';
 import { ResetPasswordForm } from '../forms';
 
-export const metadata: Metadata = { title: 'Choose a new password · DBI Skills Network' };
+export const metadata: Metadata = { title: 'Choose a new password · Digital Stem League' };
 
 export default async function ResetPasswordPage({ searchParams }: { searchParams: Promise<{ token?: string }> }) {
   const token = (await searchParams).token ?? '';

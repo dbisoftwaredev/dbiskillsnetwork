@@ -385,6 +385,26 @@ export class PassportService {
       .orderBy(desc(credentialWalletItems.createdAt));
   }
 
+  async deleteMyCredential(userId: string, credentialId: string) {
+    const [deleted] = await this.database.db
+      .delete(credentialWalletItems)
+      .where(and(eq(credentialWalletItems.id, credentialId), eq(credentialWalletItems.userId, userId)))
+      .returning();
+    if (!deleted) {
+      throw new NotFoundException('Credential wallet item not found');
+    }
+
+    await this.audit.record({
+      actorUserId: userId,
+      action: 'RPL_CREDENTIAL_DELETED',
+      targetType: 'CREDENTIAL_WALLET_ITEM',
+      targetId: credentialId,
+      metadata: { title: deleted.title, issuer: deleted.issuer },
+    });
+
+    return { deleted: true, id: credentialId };
+  }
+
   listPendingRplVerifications() {
     return this.database.db
       .select({

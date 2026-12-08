@@ -5,7 +5,7 @@ import { safeNext } from '../../../lib/rules';
 import { readChallenge } from '../../../lib/session';
 import { MfaForm } from '../forms';
 
-export const metadata: Metadata = { title: 'Enter your code · DBI Skills Network' };
+export const metadata: Metadata = { title: 'Enter your code · Digital Stem League' };
 
 export default async function MfaPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
   const next = safeNext((await searchParams).next);

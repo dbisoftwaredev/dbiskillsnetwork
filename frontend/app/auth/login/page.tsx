@@ -7,7 +7,7 @@ import { homeFor, readSession } from '../../../lib/session';
 import { DEMO_ENABLED } from '../../../lib/demo';
 import { SignInForm } from '../forms';
 
-export const metadata: Metadata = { title: 'Sign in · DBI Skills Network' };
+export const metadata: Metadata = { title: 'Sign in · Digital Stem League' };
 
 export default async function SignInPage({ searchParams }: { searchParams: Promise<{ next?: string; notice?: string }> }) {
   const params = await searchParams;

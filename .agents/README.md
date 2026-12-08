@@ -1,6 +1,6 @@
 # Agent Operation & Planning Rules
 
-Welcome to the autonomous and assisted agent operational guide for the **DBI Skills Network** repository. All AI agents, contributors, and multi-model handoffs must strictly adhere to the operational conventions established here.
+Welcome to the autonomous and assisted agent operational guide for the **Digital Stem League** repository. All AI agents, contributors, and multi-model handoffs must strictly adhere to the operational conventions established here.
 
 ---
 

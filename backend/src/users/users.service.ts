@@ -50,10 +50,24 @@ export class UsersService {
       createdAt: user.createdAt,
       profile: {
         displayName: profile?.displayName ?? null,
+        firstName: profile?.firstName ?? null,
+        otherNames: profile?.otherNames ?? null,
+        surname: profile?.surname ?? null,
+        dateOfBirth: profile?.dateOfBirth ?? null,
+        gender: profile?.gender ?? null,
+        maritalStatus: profile?.maritalStatus ?? null,
+        stateOfOrigin: profile?.stateOfOrigin ?? null,
+        lgaOfOrigin: profile?.lgaOfOrigin ?? null,
+        stateOfResidence: profile?.stateOfResidence ?? profile?.state ?? null,
         location: profile?.location ?? null,
         state: profile?.state ?? null,
         lga: profile?.lga ?? null,
         ageBand: profile?.ageBand ?? null,
+        complete: Boolean(
+          (profile?.displayName || profile?.firstName) &&
+            profile?.primaryGoal &&
+            profile?.targetOccupation,
+        ),
       },
       onboarding: {
         primaryGoal: profile?.primaryGoal ?? null,
@@ -93,12 +107,66 @@ export class UsersService {
       }
     }
 
+    let resolvedStateOfOrigin = existing?.stateOfOrigin ?? null;
+    let resolvedLgaOfOrigin = existing?.lgaOfOrigin ?? null;
+    if (input.stateOfOrigin !== undefined || input.lgaOfOrigin !== undefined) {
+      const nextOriginState = input.stateOfOrigin !== undefined ? input.stateOfOrigin : existing?.stateOfOrigin;
+      const nextOriginLga = input.lgaOfOrigin !== undefined
+        ? input.lgaOfOrigin
+        : (input.stateOfOrigin !== undefined && input.stateOfOrigin !== existing?.stateOfOrigin
+            ? null
+            : existing?.lgaOfOrigin);
+      const checkedOrigin = validateNigerianStateAndLga(nextOriginState, nextOriginLga);
+      if (checkedOrigin.error) throw new BadRequestException(checkedOrigin.error);
+      resolvedStateOfOrigin = checkedOrigin.state;
+      resolvedLgaOfOrigin = checkedOrigin.lga;
+    }
+
+    let resolvedStateOfResidence = existing?.stateOfResidence ?? null;
+    if (input.stateOfResidence !== undefined) {
+      const checkedResidence = validateNigerianStateAndLga(input.stateOfResidence, null);
+      if (checkedResidence.error) throw new BadRequestException(checkedResidence.error);
+      resolvedStateOfResidence = checkedResidence.state;
+      if (input.state === undefined && resolvedStateOfResidence) {
+        resolvedState = resolvedStateOfResidence;
+      }
+      if (input.location === undefined && derivedLocation === undefined && resolvedStateOfResidence) {
+        derivedLocation = resolvedStateOfResidence;
+      }
+    }
+
+    const nextFirstName = input.firstName !== undefined ? input.firstName.trim() : existing?.firstName ?? null;
+    const nextOtherNames = input.otherNames !== undefined ? input.otherNames.trim() || null : existing?.otherNames ?? null;
+    const nextSurname = input.surname !== undefined ? input.surname.trim() : existing?.surname ?? null;
+    const hasNamePartUpdate =
+      input.firstName !== undefined || input.otherNames !== undefined || input.surname !== undefined;
+    const derivedDisplayName =
+      input.displayName !== undefined
+        ? input.displayName
+        : hasNamePartUpdate
+          ? [nextFirstName, nextOtherNames, nextSurname].filter(Boolean).join(' ') || undefined
+          : undefined;
+
     const values = {
-      ...(input.displayName !== undefined && { displayName: input.displayName }),
+      ...(derivedDisplayName !== undefined && { displayName: derivedDisplayName }),
+      ...(input.firstName !== undefined && { firstName: nextFirstName }),
+      ...(input.otherNames !== undefined && { otherNames: nextOtherNames }),
+      ...(input.surname !== undefined && { surname: nextSurname }),
+      ...(input.dateOfBirth !== undefined && { dateOfBirth: input.dateOfBirth }),
+      ...(input.gender !== undefined && { gender: input.gender }),
+      ...(input.maritalStatus !== undefined && { maritalStatus: input.maritalStatus }),
+      ...((input.stateOfOrigin !== undefined || input.lgaOfOrigin !== undefined) && {
+        stateOfOrigin: resolvedStateOfOrigin,
+        lgaOfOrigin: resolvedLgaOfOrigin,
+      }),
+      ...(input.stateOfResidence !== undefined && { stateOfResidence: resolvedStateOfResidence }),
       ...(input.location !== undefined
         ? { location: input.location }
         : (derivedLocation !== undefined ? { location: derivedLocation } : {})),
-      ...((input.state !== undefined || input.lga !== undefined) && { state: resolvedState, lga: resolvedLga }),
+      ...((input.state !== undefined || input.lga !== undefined || input.stateOfResidence !== undefined) && {
+        state: resolvedState,
+        lga: resolvedLga,
+      }),
       ...(input.ageBand !== undefined && { ageBand: input.ageBand }),
       ...(input.primaryGoal !== undefined && { primaryGoal: input.primaryGoal }),
       ...(input.persona !== undefined && { persona: input.persona }),

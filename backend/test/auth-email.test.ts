@@ -24,7 +24,7 @@ test('Brevo email service sends MFA codes and surfaces provider failures', async
     await email.sendMfaCode('person@example.com', '482731');
     assert.deepEqual(requestBody?.to, [{ email: 'person@example.com' }]);
     assert.match(String(requestBody?.textContent), /482731/);
-    assert.equal(requestBody?.subject, 'Your DBI Skills Network verification code');
+    assert.equal(requestBody?.subject, 'Your Digital Stem League verification code');
 
     await email.sendPasswordResetEmail('person@example.com', 'one-time-token');
     assert.match(String(requestBody?.textContent), /\/auth\/reset-password\?token=one-time-token/);

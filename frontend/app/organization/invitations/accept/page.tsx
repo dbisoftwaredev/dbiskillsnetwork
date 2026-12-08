@@ -4,7 +4,7 @@ import { Heading } from '../../../../components/ui';
 import { requireSession } from '../../../../lib/session';
 import { AcceptInvitationForm } from '../../forms';
 
-export const metadata: Metadata = { title: 'Join a workspace · DBI Skills Network' };
+export const metadata: Metadata = { title: 'Join a workspace · Digital Stem League' };
 
 export default async function AcceptInvitationPage({ searchParams }: { searchParams: Promise<{ token?: string }> }) {
   const token = (await searchParams).token ?? '';

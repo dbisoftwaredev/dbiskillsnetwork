@@ -35,6 +35,11 @@ export type Me = {
   onboarding: { primaryGoal: Goal | null; persona: Persona | null; targetOccupation: string | null; step: string; completedAt: string | null };
 };
 
+/** The dashboard opens only once we know who someone is and what they are aiming for. */
+export function profileComplete(me: Pick<Me, 'profile' | 'onboarding'>): boolean {
+  return Boolean(me.profile.displayName?.trim() && me.onboarding.primaryGoal && me.onboarding.targetOccupation?.trim());
+}
+
 export const goalLabel = (goal: Goal | null) => GOALS.find((g) => g.value === goal)?.label ?? null;
 export const personaLabel = (persona: Persona | null) => PERSONAS.find((p) => p.value === persona)?.label ?? null;
 
@@ -65,10 +70,10 @@ export type NextStep = { id: string; title: string; body: string; cta?: string; 
 export function nextStep(me: Me, skillCount: number | null = null): NextStep {
   const o = me.onboarding;
   if (!o.primaryGoal) {
-    return { id: 'goal', title: 'Start with what you want to achieve', body: 'Your goal shapes everything here: the roles we suggest, the gaps we highlight and the opportunities we show you.', cta: 'Choose your goal', href: '#career' };
+    return { id: 'goal', title: 'Start with what you want to achieve', body: 'Your goal shapes everything here: the roles we suggest, the gaps we highlight and the opportunities we show you.', cta: 'Choose your goal', href: '/onboarding/talent' };
   }
   if (!o.targetOccupation) {
-    return { id: 'role', title: 'Pick a role to aim for', body: 'Choose a target role so your readiness, gaps and learning can be measured against something real.', cta: 'Choose a target role', href: '#career' };
+    return { id: 'role', title: 'Pick a role to aim for', body: 'Choose a target role so your readiness, gaps and learning can be measured against something real.', cta: 'Choose a target role', href: '/onboarding/talent' };
   }
   if (!me.emailVerified) {
     return { id: 'email', title: 'Confirm your email', body: 'We use it for sign-in codes and important account messages. Open the confirmation link we sent to your inbox. It may be in spam or promotions.' };

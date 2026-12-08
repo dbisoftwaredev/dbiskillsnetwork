@@ -1,4 +1,4 @@
-# DBI Skills Network
+# Digital Stem League
 
 Runnable foundation for PLAN-0001: Next.js App Router frontend, modular NestJS API, PostgreSQL with Drizzle ORM, and initial email/password identity and recovery flows. Organization workflows and the other product engines are not implemented yet. Preview profiles are illustrative.
 
@@ -36,7 +36,7 @@ Only `backend/.env` is needed:
 | `GOOGLE_CLIENT_ID` | Google Identity Services audience used by the API to verify Google credentials | Optional; enables Google sign-in |
 | `BREVO_API_KEY` | Brevo transactional email API key | For verification, reset, and MFA emails |
 | `BREVO_FROM_EMAIL` | Verified sender address in Brevo | For verification, reset, and MFA emails |
-| `BREVO_FROM_NAME` | Email sender display name | Defaults to `DBI Skills Network` |
+| `BREVO_FROM_NAME` | Email sender display name | Defaults to `Digital Stem League` |
 | `TERMS_VERSION`, `PRIVACY_VERSION` | Version identifiers written to the consent ledger | Defaults to `v1` |
 | `SWAGGER_ENABLED` | Override the docs visibility default | Defaults on outside production; off in production |
 

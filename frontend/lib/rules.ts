@@ -78,7 +78,7 @@ export function isExpired(claims: AccessClaims, nowMs = Date.now()): boolean {
 /** Turns an API error body into one sentence a person can act on. */
 export function describeApiError(status: number, body: unknown): string {
   if (status === 0 || status === 502 || status === 503 || status === 504) {
-    return 'We can’t reach DBI Skills Network right now. Please try again in a moment.';
+    return 'We can’t reach Digital Stem League right now. Please try again in a moment.';
   }
   if (status === 429) return 'Too many attempts. Wait a minute, then try again.';
   const message = (body as { message?: unknown } | null)?.message;
