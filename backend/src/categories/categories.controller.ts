@@ -21,7 +21,7 @@ export class CategoriesController {
   constructor(private readonly categories: CategoriesService) {}
 
   @Get()
-  @ApiOperation({ summary: 'List active Telecomms, Tech, and ICT categories (public)' })
+  @ApiOperation({ summary: 'List active Telecoms, Tech, and ICT categories (public)' })
   @ApiQuery({ name: 'sector', required: false, enum: ['TELECOMMS', 'TECH', 'ICT'] })
   list(@Query('sector') sector?: CategorySector) {
     return this.categories.list(sector);
@@ -42,7 +42,7 @@ export class AdminCategoriesController {
 
   @Post()
   @Header('Cache-Control', 'private, no-store')
-  @ApiOperation({ summary: 'Add a new category in Telecomms, Tech, or ICT (DBI Admin)' })
+  @ApiOperation({ summary: 'Add a new category in Telecoms, Tech, or ICT (DBI Admin)' })
   @ApiConflictResponse({ description: 'Category already exists' })
   create(@Req() request: AdminRequest, @Body() body: CreateCategoryDto) {
     return this.categories.create(request.admin.id, body);

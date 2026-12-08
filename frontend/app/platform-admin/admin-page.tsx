@@ -46,7 +46,7 @@ const pageMeta: Record<Exclude<Page, PublicPage>, { title: string; subtitle: str
   home: { title: 'Dashboard Overview', subtitle: 'Real-time operational metrics across DBI & Digital Stem League', group: 'Operations' },
   verifications: { title: 'Organization Verifications', subtitle: 'Review CAC registrations and unlock verified organization workspaces', group: 'Operations' },
   rpl: { title: 'RPL Verifications', subtitle: 'Validate candidate certificates and promote verified Passport skills', group: 'Operations' },
-  categories: { title: 'Training Categories', subtitle: 'Organize Telecomms, Tech, and ICT skill domains across courses and jobs', group: 'Operations' },
+  categories: { title: 'Training Categories', subtitle: 'Organize Telecoms, Tech, and ICT skill domains across courses and jobs', group: 'Operations' },
   programs: { title: 'Programs & Cohorts', subtitle: 'Create Digital Stem League courses and schedule regional cohorts', group: 'Operations' },
   sponsorships: { title: 'Direct Sponsorships', subtitle: 'Confirm sponsor payments, manage funded candidates, and track impact', group: 'Operations' },
   opportunities: { title: 'Platform Opportunities', subtitle: 'Post jobs, internships, or sponsored seats and review consenting applicants', group: 'Operations' },
