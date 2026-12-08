@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Header, Req, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { Workbook } from 'exceljs';
+import { BadRequestException, Body, Controller, Get, Header, Req, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query, StreamableFile, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiForbiddenResponse, ApiNotFoundResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { AdminRequest, IsolatedAdminGuard } from '../platform-admin/platform-admin.module';
-import { CreateProgramDto, EnrollCourseDto, InitialCohortDto } from './programs.dto';
+import { CreateProgramDto, DecideEnrollmentDto, EnrollmentQueueQuery, EnrollCourseDto, InitialCohortDto, UpdateCohortDto } from './programs.dto';
 import { ProgramsService } from './programs.service';
 
 @Controller('programs')
@@ -41,6 +42,56 @@ export class AdminProgramsController {
   @Header('Cache-Control', 'private, no-store')
   async list() { return (await this.programs.listPrograms({}, true)).programs; }
 
+  @Get('enrollment-requests')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'List course enrollment requests and participants for DBI review' })
+  requests(@Query() page: EnrollmentQueueQuery) {
+    return this.programs.listEnrollmentRequests(page.cohortId, page.offset, page.limit);
+  }
+
+  @Patch('enrollment-requests/:id')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Review, approve, waitlist or reject a course enrollment request' })
+  decide(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: DecideEnrollmentDto) {
+    return this.programs.decideEnrollment({ adminId: request.admin.id }, id, body);
+  }
+
+  @Get('enrollment-requests/export/:cohortId')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Download a cohort applicant or participant list' })
+  @ApiQuery({ name: 'format', required: false, enum: ['csv', 'xlsx'] })
+  @ApiQuery({ name: 'approvedOnly', required: false, type: Boolean })
+  async export(@Req() request: AdminRequest, @Param('cohortId', ParseUUIDPipe) cohortId: string,
+    @Query('format') format = 'csv', @Query('approvedOnly') approvedOnly?: string) {
+    if (!['csv', 'xlsx'].includes(format)) throw new BadRequestException('Use csv or xlsx');
+    const rows = await this.programs.exportEnrollmentRows(request.admin.id, cohortId, approvedOnly === 'true');
+    if (format === 'xlsx') {
+      const workbook = new Workbook();
+      workbook.addWorksheet('Participants').addRows(rows);
+      const bytes = await workbook.xlsx.writeBuffer();
+      return new StreamableFile(Buffer.from(new Uint8Array(bytes)), {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        disposition: 'attachment; filename="participants.xlsx"',
+      });
+    }
+    const encode = (value: string) => '"' + (/^[\s]*[=+@-]|^[\t\r\n]/.test(value) ? "'" + value : value).replaceAll('"', '""') + '"';
+    return new StreamableFile(Buffer.from(rows.map(row => row.map(encode).join(',')).join('\r\n')), {
+      type: 'text/csv; charset=utf-8', disposition: 'attachment; filename="participants.csv"',
+    });
+  }
+
+  @Patch('cohorts/:cohortId')
+  @Header('Cache-Control', 'private, no-store')
+  updateCohort(@Req() request: AdminRequest, @Param('cohortId', ParseUUIDPipe) id: string, @Body() body: UpdateCohortDto) {
+    return this.programs.updateCohort(request.admin.id, id, body);
+  }
+
+  @Get('cohorts/:cohortId/seats')
+  @Header('Cache-Control', 'private, no-store')
+  cohortSeats(@Param('cohortId', ParseUUIDPipe) id: string) {
+    return this.programs.getCohortSeats(id);
+  }
+
   @Post(':id/cohorts')
   @Header('Cache-Control', 'private, no-store')
   schedule(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: InitialCohortDto) {
@@ -68,9 +119,15 @@ export class TalentCoursesController {
     return this.programs.getMyCourses(user.sub);
   }
 
+  @Patch('enrollment-requests/:id/withdraw')
+  @ApiOperation({ summary: 'Withdraw the signed-in trainee’s course enrollment request' })
+  withdraw(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.programs.decideEnrollment({ userId: user.sub }, id, { status: 'WITHDRAWN' });
+  }
+
   @Post(':cohortId/enroll')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Enroll in an upcoming or active scheduled cohort' })
+  @ApiOperation({ summary: 'Request enrollment in a cohort without reserving a seat' })
   @ApiNotFoundResponse({ description: 'Cohort not found' })
   enroll(
     @CurrentUser() user: AuthenticatedUser,

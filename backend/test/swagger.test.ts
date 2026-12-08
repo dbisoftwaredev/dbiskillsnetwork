@@ -6,7 +6,13 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../src/app.module';
 import { setupSwagger } from '../src/swagger';
 
-test('Swagger serves the versioned API contract outside production and base route returns welcome JSON', async () => {
+test('Swagger serves the versioned API contract outside production and base route returns welcome JSON', async (t) => {
+  const previousSecret = process.env.AUTH_ACCESS_TOKEN_SECRET;
+  process.env.AUTH_ACCESS_TOKEN_SECRET = 'synthetic-swagger-test-secret-at-least-32-bytes';
+  t.after(() => {
+    if (previousSecret === undefined) delete process.env.AUTH_ACCESS_TOKEN_SECRET;
+    else process.env.AUTH_ACCESS_TOKEN_SECRET = previousSecret;
+  });
   const app = await NestFactory.create(AppModule, { logger: false });
   app.setGlobalPrefix('api/v1', { exclude: [{ path: '/', method: RequestMethod.GET }] });
   setupSwagger(app, { NODE_ENV: 'test' });
@@ -56,6 +62,15 @@ test('Swagger serves the versioned API contract outside production and base rout
     const rejected = await fetch(new URL('/api/v1/admin/admins', baseUrl));
     assert.equal(rejected.status, 401);
 
+    for (const [method, path] of [
+      ['POST', '/api/v1/admin/sponsorships'],
+      ['PATCH', '/api/v1/admin/sponsorships/8d277284-81b9-4c2b-ae4e-d2fa0145763a/showcase'],
+      ['GET', '/api/v1/opportunities/applications/me'],
+    ]) {
+      const response = await fetch(new URL(path, baseUrl), { method });
+      assert.equal(response.status, 401);
+    }
+
     // Every authenticated endpoint must declare bearer security in OpenAPI
     const protectedOps: Array<[string, string]> = [
       ['/api/v1/admin/auth/me', 'get'],
@@ -63,12 +78,35 @@ test('Swagger serves the versioned API contract outside production and base rout
       ['/api/v1/admin/audit-logs', 'get'],
       ['/api/v1/admin/categories', 'get'],
       ['/api/v1/admin/programs', 'get'],
+      ['/api/v1/admin/programs/enrollment-requests', 'get'],
+      ['/api/v1/admin/programs/cohorts/{cohortId}', 'patch'],
+      ['/api/v1/admin/programs/cohorts/{cohortId}/seats', 'get'],
+      ['/api/v1/employer/opportunities', 'get'],
+      ['/api/v1/admin/programs/enrollment-requests/{id}', 'patch'],
+      ['/api/v1/admin/programs/enrollment-requests/export/{cohortId}', 'get'],
+      ['/api/v1/talent/courses/enrollment-requests/{id}/withdraw', 'patch'],
+      ['/api/v1/passport/credentials/{id}/evidence', 'patch'],
+      ['/api/v1/passport/credentials/{id}/visibility', 'patch'],
+      ['/api/v1/talent/profile/me/entries', 'get'],
+      ['/api/v1/talent/profile/me/entries', 'post'],
+      ['/api/v1/talent/profile/me/entries/{id}', 'patch'],
+      ['/api/v1/talent/profile/me/entries/{id}', 'delete'],
+      ['/api/v1/users/me/notifications', 'get'],
+      ['/api/v1/opportunities/applications/me/{id}/reply', 'patch'],
+      ['/api/v1/opportunities/applications/me/{id}/withdraw', 'patch'],
+      ['/api/v1/employer/opportunities/{id}/applicants/{applicationId}', 'patch'],
+      ['/api/v1/employer/opportunities/{id}/reapplication', 'patch'],
+      ['/api/v1/admin/opportunities/{id}/applicants/{applicationId}', 'patch'],
+      ['/api/v1/admin/opportunities/{id}/reapplication', 'patch'],
       ['/api/v1/admin/programs/{id}/cohorts', 'post'],
       ['/api/v1/admin/passport/rpl-verifications/{credentialId}/evidence', 'get'],
       ['/api/v1/admin/opportunities', 'get'],
       ['/api/v1/admin/opportunities', 'post'],
       ['/api/v1/admin/opportunities/{id}/applicants', 'get'],
       ['/api/v1/admin/sponsorships', 'get'],
+      ['/api/v1/admin/sponsorships', 'post'],
+      ['/api/v1/admin/sponsorships/{id}/showcase', 'patch'],
+      ['/api/v1/opportunities/applications/me', 'get'],
       ['/api/v1/admin/sponsorships/{id}/candidates', 'post'],
       ['/api/v1/admin/sponsorships/{id}/visibility', 'patch'],
       ['/api/v1/admin/admins', 'get'],

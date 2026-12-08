@@ -1,4 +1,6 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { AdminPageQuery } from '../platform-admin/admin-page.dto';
+import { ENROLLMENT_DECISIONS, EnrollmentDecision } from './enrollment.policy';
+import { ApiProperty, ApiPropertyOptional, PartialType, PickType } from '@nestjs/swagger';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -10,6 +12,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  IsUrl,
   Max,
   MaxLength,
   Min,
@@ -63,6 +66,22 @@ export class InitialCohortDto {
   @Min(1)
   @Max(5000)
   capacity?: number;
+
+  @ApiPropertyOptional({ format: 'date-time' })
+  @IsOptional()
+  @IsDateString({ strict: true })
+  enrollmentOpensAt?: string;
+
+  @ApiPropertyOptional({ format: 'date-time' })
+  @IsOptional()
+  @IsDateString({ strict: true })
+  enrollmentClosesAt?: string;
+
+  @ApiPropertyOptional({ maxLength: 1000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  eligibility?: string;
 }
 
 export class CreateProgramDto {
@@ -103,3 +122,42 @@ export class EnrollCourseDto {
   @IsIn(['18-24', '25-34', '35+'])
   ageBand?: string;
 }
+
+export class DecideEnrollmentDto {
+  @ApiProperty({ enum: ENROLLMENT_DECISIONS, description: 'ENROLLED indicates an approved request with a reserved seat' })
+  @IsIn(ENROLLMENT_DECISIONS)
+  status!: EnrollmentDecision;
+
+  @ApiPropertyOptional({ maxLength: 1000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  reason?: string;
+
+  @ApiPropertyOptional({ maxLength: 1000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  internalNotes?: string;
+
+  @ApiPropertyOptional({ maxLength: 1000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  attendanceInstructions?: string;
+
+  @ApiPropertyOptional({ maxLength: 500 })
+  @IsOptional()
+  @IsUrl({ protocols: ['http', 'https'], require_protocol: true })
+  @MaxLength(500)
+  externalLink?: string;
+}
+
+export class EnrollmentQueueQuery extends AdminPageQuery {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  cohortId?: string;
+}
+export class UpdateCohortDto extends PartialType(PickType(InitialCohortDto,
+  ['capacity', 'eligibility', 'enrollmentOpensAt', 'enrollmentClosesAt', 'status', 'venue'] as const)) {}

@@ -1,10 +1,10 @@
 import { AdminPageQuery } from '../platform-admin/admin-page.dto';
 import { AdminRequest, IsolatedAdminGuard } from '../platform-admin/platform-admin.module';
-import { Body, Controller, Get, Header, Req, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, Req, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiForbiddenResponse, ApiNotFoundResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { ApplyOpportunityDto, CreateOpportunityDto } from './opportunities.dto';
+import { ApplicationReplyDto, ApplyOpportunityDto, CreateOpportunityDto, UpdateApplicationDto, UpdateReapplicationDto } from './opportunities.dto';
 import { OpportunitiesService } from './opportunities.service';
 
 @Controller('opportunities')
@@ -38,6 +38,29 @@ export class OpportunitiesController {
     return this.opportunities.createOpportunity(user.sub, body);
   }
 
+  @Get('applications/me')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'List the signed-in user’s opportunity applications' })
+  listMine(@CurrentUser() user: AuthenticatedUser, @Query() page: AdminPageQuery) {
+    return this.opportunities.listMyApplications(user.sub, page.offset, page.limit);
+  }
+
+  @Patch('applications/me/:id/withdraw')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  withdraw(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.opportunities.respondToApplication(user.sub, id);
+  }
+
+  @Patch('applications/me/:id/reply')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  reply(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: ApplicationReplyDto) {
+    return this.opportunities.respondToApplication(user.sub, id, body.reply);
+  }
+
   @Post(':id/apply')
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.OK)
@@ -59,6 +82,27 @@ export class OpportunitiesController {
 @ApiBearerAuth()
 export class EmployerOpportunitiesController {
   constructor(private readonly opportunities: OpportunitiesService) {}
+
+  @Get()
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'List opportunities belonging to the signed-in creator’s verified organizations' })
+  listMine(@CurrentUser() user: AuthenticatedUser, @Query() page: AdminPageQuery) {
+    return this.opportunities.listCreatorOpportunities(user.sub, page.offset, page.limit);
+  }
+
+  @Patch(':id/applicants/:applicationId')
+  @Header('Cache-Control', 'private, no-store')
+  review(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string,
+    @Param('applicationId', ParseUUIDPipe) applicationId: string, @Body() body: UpdateApplicationDto) {
+    return this.opportunities.updateApplication(user.sub, id, applicationId, body);
+  }
+
+  @Patch(':id/reapplication')
+  @Header('Cache-Control', 'private, no-store')
+  configureReapplication(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: UpdateReapplicationDto) {
+    return this.opportunities.configureReapplication(user.sub, id, body.allowReapplication);
+  }
 
   @Get(':id/applicants')
   @ApiOperation({ summary: 'List consenting applicants with Passport skills for an opportunity' })
@@ -84,6 +128,20 @@ export class AdminOpportunitiesController {
   @Header('Cache-Control', 'private, no-store')
   create(@Req() request: AdminRequest, @Body() input: CreateOpportunityDto) {
     return this.opportunities.createOpportunity({ adminId: request.admin.id }, input);
+  }
+
+  @Patch(':id/applicants/:applicationId')
+  @Header('Cache-Control', 'private, no-store')
+  review(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string,
+    @Param('applicationId', ParseUUIDPipe) applicationId: string, @Body() body: UpdateApplicationDto) {
+    return this.opportunities.updateApplication({ adminId: request.admin.id }, id, applicationId, body);
+  }
+
+  @Patch(':id/reapplication')
+  @Header('Cache-Control', 'private, no-store')
+  configureReapplication(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: UpdateReapplicationDto) {
+    return this.opportunities.configureReapplication({ adminId: request.admin.id }, id, body.allowReapplication);
   }
 
   @Get(':id/applicants')

@@ -69,6 +69,9 @@ async function request<T>(path: string, options?: { token?: string; body?: objec
     const payload = await response.json().catch(() => ({}));
     throw new Error(typeof payload.message === 'string' ? payload.message : 'The request could not be completed.');
   }
+  if (response.headers.get('content-disposition')?.startsWith('attachment;')) {
+    return await response.blob() as T;
+  }
   return (response.status === 204 || !response.headers.get('content-type')?.includes('application/json')
     ? undefined
     : await response.json()) as T;

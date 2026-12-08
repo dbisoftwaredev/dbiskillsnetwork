@@ -1,4 +1,6 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { AdminPageQuery } from '../platform-admin/admin-page.dto';
+import { IsDateString } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional, PickType } from '@nestjs/swagger';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -135,22 +137,23 @@ export class SubmitCredentialDto {
   @Matches(/^[a-f0-9]{64}$/)
   documentSha256!: string;
 
-  @ApiPropertyOptional({ description: 'Optional Neon Object Storage key from POST /api/v1/storage/presign-upload', maxLength: 300 })
-  @IsOptional()
+  @ApiProperty({ description: 'Uploaded private evidence key from the storage presign endpoint', maxLength: 300 })
   @IsString()
   @MaxLength(300)
-  objectKey?: string;
+  objectKey!: string;
 
   @ApiPropertyOptional({ example: '2025-04-15', maxLength: 20 })
   @IsOptional()
   @IsString()
-  @MaxLength(20)
+  @IsDateString({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
   issueDate?: string;
 
   @ApiPropertyOptional({ example: '2028-04-15', maxLength: 20 })
   @IsOptional()
   @IsString()
-  @MaxLength(20)
+  @IsDateString({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
   expiryDate?: string;
 
   @ApiProperty({ description: 'Taxonomy skill IDs covered by this qualification for RPL verification', type: [String] })
@@ -168,8 +171,8 @@ export class SubmitCredentialDto {
 }
 
 export class DecideRplDto {
-  @ApiProperty({ enum: ['APPROVE', 'REJECT'] })
-  @IsIn(['APPROVE', 'REJECT'])
+  @ApiProperty({ enum: ['APPROVE', 'REJECT', 'REQUEST_EVIDENCE', 'REVOKE'] })
+  @IsIn(['APPROVE', 'REJECT', 'REQUEST_EVIDENCE', 'REVOKE'])
   decision!: RplDecisionInput;
 
   @ApiPropertyOptional({ maxLength: 1000, description: 'Required when rejecting' })
@@ -177,4 +180,58 @@ export class DecideRplDto {
   @IsString()
   @MaxLength(1000)
   reason?: string;
+  @ApiPropertyOptional({ type: [String], description: 'Reviewer-selected taxonomy competencies verified by the credential' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsUUID('4', { each: true })
+  verifiedSkillIds?: string[];
+
+  @ApiPropertyOptional({ maxLength: 1000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  internalNotes?: string;
+  @ApiPropertyOptional({ description: 'Required for approval. Reviewer confirmed authenticity, ownership, validity, and competency coverage.' })
+  @IsOptional()
+  @IsBoolean()
+  reviewConfirmed?: boolean;
+}
+
+export class UpdateCredentialEvidenceDto extends PickType(SubmitCredentialDto, ['documentName', 'documentSha256', 'objectKey'] as const) {}
+
+export class UpdateCredentialVisibilityDto {
+  @ApiProperty()
+  @IsBoolean()
+  publicVisible!: boolean;
+}
+export class PrivateProfileEntryDto {
+  @ApiProperty({ enum: ['QUALIFICATION', 'CERTIFICATION', 'EXPERIENCE'] })
+  @IsIn(['QUALIFICATION', 'CERTIFICATION', 'EXPERIENCE'])
+  kind!: 'QUALIFICATION' | 'CERTIFICATION' | 'EXPERIENCE';
+
+  @ApiProperty({ maxLength: 160 })
+  @IsString()
+  @MinLength(2)
+  @MaxLength(160)
+  title!: string;
+
+  @ApiPropertyOptional({ maxLength: 160 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  organization?: string;
+
+  @ApiPropertyOptional({ maxLength: 1000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  description?: string;
+}
+
+export class RplQueueQuery extends AdminPageQuery {
+  @ApiPropertyOptional({ enum: ['PENDING', 'APPROVED', 'EVIDENCE_REQUIRED'] })
+  @IsOptional()
+  @IsIn(['PENDING', 'APPROVED', 'EVIDENCE_REQUIRED'])
+  status?: 'PENDING' | 'APPROVED' | 'EVIDENCE_REQUIRED';
 }

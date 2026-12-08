@@ -11,6 +11,7 @@ import {
   ConfirmSponsorshipPaymentDto,
   CreateSponsorshipDto,
   UpdateSponsorVisibilityDto,
+  UpdateSponsorshipShowcaseDto,
   UpdateSponsoredCandidateDto,
 } from './sponsorships.dto';
 import { SponsorshipService } from './sponsorships.service';
@@ -37,7 +38,7 @@ export class SponsorshipsController {
   @Get(':id/impact-report')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'View sponsorship impact report (sponsoring org, owner, DBI Admin, or showcase)' })
+  @ApiOperation({ summary: 'View sponsorship impact report (sponsoring organization or owner)' })
   @ApiNotFoundResponse({ description: 'Sponsorship not found' })
   getImpactReport(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.sponsorships.getImpactReport(user.sub, id);
@@ -109,6 +110,21 @@ export class AdminSponsorshipsController {
   @Get()
   @Header('Cache-Control', 'private, no-store')
   list(@Query() page: SponsorshipListQuery) { return this.sponsorships.listForAdmin(page.status, page.offset, page.limit); }
+
+  @Post()
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Record a sponsorship pledge on behalf of a sponsor' })
+  create(@Req() request: AdminRequest, @Body() body: CreateSponsorshipDto) {
+    return this.sponsorships.create({ adminId: request.admin.id }, body);
+  }
+
+  @Patch(':id/showcase')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Publish or unpublish a sponsorship in the public showcase' })
+  updateShowcase(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: UpdateSponsorshipShowcaseDto) {
+    return this.sponsorships.updateShowcase(request.admin.id, id, body.published);
+  }
 
   @Get([':id', ':id/impact-report'])
   @Header('Cache-Control', 'private, no-store')
