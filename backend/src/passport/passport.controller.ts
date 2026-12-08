@@ -112,6 +112,15 @@ export class PassportController {
     return this.passport.listMyCredentials(user.sub);
   }
 
+  @Delete('credentials/:id')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Delete one of my submitted credential wallet items' })
+  @ApiNotFoundResponse({ description: 'Credential wallet item not found' })
+  deleteCredential(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.passport.deleteMyCredential(user.sub, id);
+  }
+
   @Get('public/:handle')
   @UseGuards(OptionalJwtAuthGuard)
   @ApiOperation({ summary: 'View a public or verified-employer-scoped Digital Skills Passport by handle (includes RPL verified labels, redacts private contact/document details)' })

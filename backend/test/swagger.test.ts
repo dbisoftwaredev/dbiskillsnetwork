@@ -76,6 +76,7 @@ test('Swagger serves the versioned API contract outside production and base rout
       ['/api/v1/passport/visibility', 'patch'],
       ['/api/v1/passport/credentials', 'post'],
       ['/api/v1/passport/credentials', 'get'],
+      ['/api/v1/passport/credentials/{id}', 'delete'],
       ['/api/v1/admin/passport/rpl-verifications', 'get'],
       ['/api/v1/admin/passport/rpl-verifications/{credentialId}/decide', 'patch'],
       ['/api/v1/storage/presign-upload', 'post'],

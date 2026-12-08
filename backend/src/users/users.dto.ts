@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsBoolean, IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import {
   NOTIFICATION_FREQUENCIES,
   NotificationFrequency,
@@ -18,6 +18,60 @@ export class UpdateMeDto {
   @MinLength(1)
   @MaxLength(120)
   displayName?: string;
+
+  @ApiPropertyOptional({ example: 'Babatunde', maxLength: 38 })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(38)
+  firstName?: string;
+
+  @ApiPropertyOptional({ example: 'Oluwaseun', maxLength: 38 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(38)
+  otherNames?: string;
+
+  @ApiPropertyOptional({ example: 'Adebayo', maxLength: 38 })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(38)
+  surname?: string;
+
+  @ApiPropertyOptional({ example: '2001-05-14', description: 'Date of birth in YYYY-MM-DD format' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'dateOfBirth must be in YYYY-MM-DD format' })
+  dateOfBirth?: string;
+
+  @ApiPropertyOptional({ enum: ['FEMALE', 'MALE'] })
+  @IsOptional()
+  @IsIn(['FEMALE', 'MALE'])
+  gender?: 'FEMALE' | 'MALE';
+
+  @ApiPropertyOptional({ enum: ['SINGLE', 'MARRIED', 'DIVORCED', 'SEPARATED', 'WIDOWED'] })
+  @IsOptional()
+  @IsIn(['SINGLE', 'MARRIED', 'DIVORCED', 'SEPARATED', 'WIDOWED'])
+  maritalStatus?: 'SINGLE' | 'MARRIED' | 'DIVORCED' | 'SEPARATED' | 'WIDOWED';
+
+  @ApiPropertyOptional({ example: 'Delta', maxLength: 80 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  stateOfOrigin?: string;
+
+  @ApiPropertyOptional({ example: 'Warri North', maxLength: 120 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  lgaOfOrigin?: string;
+
+  @ApiPropertyOptional({ example: 'Lagos', maxLength: 80 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  stateOfResidence?: string;
 
   @ApiPropertyOptional({ example: 'Ibadan, Oyo', maxLength: 120 })
   @IsOptional()
