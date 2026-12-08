@@ -1,4 +1,6 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { AdminPageQuery } from '../platform-admin/admin-page.dto';
+import { AdminRequest, IsolatedAdminGuard } from '../platform-admin/platform-admin.module';
+import { Body, Controller, Get, Header, Req, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiForbiddenResponse, ApiNotFoundResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -30,8 +32,8 @@ export class OpportunitiesController {
   @Post()
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Post a multi-category opportunity (Verified organization or DBI Admin)' })
-  @ApiForbiddenResponse({ description: 'Verified organization membership or DBI admin with MFA required' })
+  @ApiOperation({ summary: 'Post a multi-category opportunity (verified organization)' })
+  @ApiForbiddenResponse({ description: 'Verified organization membership required' })
   create(@CurrentUser() user: AuthenticatedUser, @Body() body: CreateOpportunityDto) {
     return this.opportunities.createOpportunity(user.sub, body);
   }
@@ -60,9 +62,33 @@ export class EmployerOpportunitiesController {
 
   @Get(':id/applicants')
   @ApiOperation({ summary: 'List consenting applicants with Passport skills for an opportunity' })
-  @ApiForbiddenResponse({ description: 'Verified organization membership or DBI admin with MFA required' })
+  @ApiForbiddenResponse({ description: 'Verified organization membership required' })
   @ApiNotFoundResponse({ description: 'Opportunity not found' })
   listApplicants(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.opportunities.listApplicants(user.sub, id);
+  }
+}
+
+@Controller('admin/opportunities')
+@UseGuards(IsolatedAdminGuard)
+@ApiTags('DBI Admin')
+@ApiBearerAuth()
+export class AdminOpportunitiesController {
+  constructor(private readonly opportunities: OpportunitiesService) {}
+
+  @Get()
+  @Header('Cache-Control', 'private, no-store')
+  list(@Query() page: AdminPageQuery) { return this.opportunities.listPlatformOpportunities(page.offset, page.limit); }
+
+  @Post()
+  @Header('Cache-Control', 'private, no-store')
+  create(@Req() request: AdminRequest, @Body() input: CreateOpportunityDto) {
+    return this.opportunities.createOpportunity({ adminId: request.admin.id }, input);
+  }
+
+  @Get(':id/applicants')
+  @Header('Cache-Control', 'private, no-store')
+  applicants(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.opportunities.listApplicants({ adminId: request.admin.id }, id);
   }
 }

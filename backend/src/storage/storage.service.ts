@@ -1,7 +1,4 @@
 import { ForbiddenException, Injectable, ServiceUnavailableException } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
-import { DatabaseService } from '../database';
-import { users } from '../schema';
 import { PresignUploadDto } from './storage.dto';
 import { buildScopedObjectKey, canReadObjectKey } from './storage.policy';
 
@@ -14,8 +11,6 @@ const importEsm = new Function('specifier', 'return import(specifier)') as (spec
 
 @Injectable()
 export class StorageService {
-  constructor(private readonly database: DatabaseService) {}
-
   private isConfigured(): boolean {
     return Boolean(
       process.env.AWS_ACCESS_KEY_ID?.trim() &&
@@ -58,29 +53,16 @@ export class StorageService {
   }
 
   async signedDownload(actorUserId: string, objectKey: string) {
-    const [actor] = await this.database.db
-      .select({ platformRole: users.platformRole, mfaEnabled: users.mfaEnabled })
-      .from(users)
-      .where(eq(users.id, actorUserId))
-      .limit(1);
-
-    const isPlatformAdmin = Boolean(
-      actor && (actor.platformRole === 'DBI_ADMIN' || actor.platformRole === 'SUPER_ADMIN') && actor.mfaEnabled,
-    );
-
-    if (!canReadObjectKey(objectKey, actorUserId, isPlatformAdmin)) {
+    if (!canReadObjectKey(objectKey, actorUserId, false)) {
       throw new ForbiddenException('You do not have permission to access this object');
     }
+    return this.signObject(objectKey);
+  }
 
+  private async signObject(objectKey: string) {
     const { files, bucket } = await this.getClient();
     const expiresInSeconds = 300;
     const downloadUrl = await files.url(objectKey, { expiresIn: expiresInSeconds });
-
-    return {
-      bucket,
-      objectKey,
-      downloadUrl,
-      expiresInSeconds,
-    };
+    return { bucket, objectKey, downloadUrl, expiresInSeconds };
   }
 }

@@ -3,7 +3,8 @@ import { auditLogs } from '../schema';
 import { DatabaseService } from '../database';
 
 export interface AuditEntry {
-  actorUserId: string | null;
+  actorUserId?: string | null;
+  actorAdminId?: string;
   action: string;
   targetType: string;
   targetId?: string | null;
@@ -20,6 +21,7 @@ export class AuditService {
   async record(entry: AuditEntry, executor: Executor = this.database.db) {
     await executor.insert(auditLogs).values({
       actorUserId: entry.actorUserId,
+      actorAdminId: entry.actorAdminId,
       action: entry.action,
       targetType: entry.targetType,
       targetId: entry.targetId ?? null,

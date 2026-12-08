@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, Req, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiConflictResponse,
@@ -10,7 +10,7 @@ import {
 } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { PlatformAdminGuard } from '../verification/platform-admin.guard';
+import { AdminRequest, IsolatedAdminGuard } from '../platform-admin/platform-admin.module';
 import { CreateCategoryDto, UpdateCategoryDto } from './categories.dto';
 import { CategorySector } from './categories.seed';
 import { CategoriesService } from './categories.service';
@@ -29,28 +29,34 @@ export class CategoriesController {
 }
 
 @Controller('admin/categories')
-@UseGuards(JwtAuthGuard, PlatformAdminGuard)
+@UseGuards(IsolatedAdminGuard)
 @ApiTags('DBI Admin')
 @ApiBearerAuth()
 @ApiForbiddenResponse({ description: 'DBI admin role with MFA enabled is required' })
 export class AdminCategoriesController {
   constructor(private readonly categories: CategoriesService) {}
 
+  @Get()
+  @Header('Cache-Control', 'private, no-store')
+  async list() { return (await this.categories.list(undefined, true)).categories; }
+
   @Post()
+  @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Add a new category in Telecomms, Tech, or ICT (DBI Admin)' })
   @ApiConflictResponse({ description: 'Category already exists' })
-  create(@CurrentUser() user: AuthenticatedUser, @Body() body: CreateCategoryDto) {
-    return this.categories.create(user.sub, body);
+  create(@Req() request: AdminRequest, @Body() body: CreateCategoryDto) {
+    return this.categories.create(request.admin.id, body);
   }
 
   @Patch(':id')
+  @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Update or activate/deactivate a category (DBI Admin)' })
   @ApiNotFoundResponse({ description: 'Category not found' })
   update(
-    @CurrentUser() user: AuthenticatedUser,
+    @Req() request: AdminRequest,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: UpdateCategoryDto,
   ) {
-    return this.categories.update(user.sub, id, body);
+    return this.categories.update(request.admin.id, id, body);
   }
 }

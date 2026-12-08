@@ -26,6 +26,52 @@ export const organizationVerificationStatusEnum = pgEnum(
 export const platformRoleEnum = pgEnum('platform_role', ['NONE', 'DBI_ADMIN', 'SUPER_ADMIN']);
 export const verificationDecisionEnum = pgEnum('verification_decision', ['PENDING', 'APPROVED', 'REJECTED']);
 
+export const platformAdminRoleEnum = pgEnum('platform_admin_role', ['DBI_ADMIN', 'SUPER_ADMIN']);
+
+export const platformAdmins = pgTable('platform_admins', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  email: varchar('email', { length: 254 }).notNull(),
+  firstName: varchar('first_name', { length: 80 }).notNull(),
+  lastName: varchar('last_name', { length: 80 }).notNull(),
+  passwordHash: varchar('password_hash', { length: 255 }).notNull(),
+  role: platformAdminRoleEnum('role').notNull(),
+  isActive: boolean('is_active').default(true).notNull(),
+  mfaEnabled: boolean('mfa_enabled').default(true).notNull(),
+  lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex('platform_admins_email_unique').on(sql`lower(${table.email})`),
+]);
+
+export const platformAdminChallenges = pgTable('platform_admin_challenges', {
+  tokenHash: varchar('token_hash', { length: 64 }).primaryKey(),
+  adminId: uuid('admin_id').notNull().references(() => platformAdmins.id),
+  purpose: varchar('purpose', { length: 12 }).notNull(),
+  codeHash: varchar('code_hash', { length: 64 }),
+  attempts: integer('attempts').default(0).notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+}, (table) => [
+  index('platform_admin_challenges_admin_idx').on(table.adminId, table.purpose),
+]);
+
+export const platformAdminSessions = pgTable('platform_admin_sessions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  adminId: uuid('admin_id').notNull().references(() => platformAdmins.id),
+  refreshHash: varchar('refresh_hash', { length: 64 }).notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+}, (table) => [
+  index('platform_admin_sessions_admin_idx').on(table.adminId),
+]);
+
+export const platformAdminUsedRefreshTokens = pgTable('platform_admin_used_refresh_tokens', {
+  tokenHash: varchar('token_hash', { length: 64 }).primaryKey(),
+  sessionId: uuid('session_id').notNull().references(() => platformAdminSessions.id, { onDelete: 'cascade' }),
+}, (table) => [
+  index('platform_admin_used_refresh_session_idx').on(table.sessionId),
+]);
+
 export const users = pgTable('users', {
   id: uuid('id').defaultRandom().primaryKey(),
   email: varchar('email', { length: 254 }).notNull(),
@@ -231,6 +277,7 @@ export const communicationPreferences = pgTable('communication_preferences', {
 
 export const auditLogs = pgTable('audit_logs', {
   id: uuid('id').defaultRandom().primaryKey(),
+  actorAdminId: uuid('actor_admin_id').references(() => platformAdmins.id),
   actorUserId: uuid('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
   action: varchar('action', { length: 80 }).notNull(),
   targetType: varchar('target_type', { length: 40 }).notNull(),
@@ -252,6 +299,7 @@ export const organizationVerificationSubmissions = pgTable('organization_verific
   notes: varchar('notes', { length: 1000 }),
   decision: verificationDecisionEnum('decision').default('PENDING').notNull(),
   decidedByUserId: uuid('decided_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  decidedByAdminId: uuid('decided_by_admin_id').references(() => platformAdmins.id),
   decisionReason: varchar('decision_reason', { length: 1000 }),
   decidedAt: timestamp('decided_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -361,6 +409,7 @@ export const credentialWalletItems = pgTable('credential_wallet_items', {
   rplRequested: boolean('rpl_requested').default(true).notNull(),
   rplStatus: rplDecisionEnum('rpl_status').default('PENDING').notNull(),
   decidedByUserId: uuid('decided_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  decidedByAdminId: uuid('decided_by_admin_id').references(() => platformAdmins.id),
   decisionReason: varchar('decision_reason', { length: 1000 }),
   decidedAt: timestamp('decided_at', { withTimezone: true }),
   notes: varchar('notes', { length: 1000 }),
@@ -404,6 +453,7 @@ export const categories = pgTable('categories', {
   description: varchar('description', { length: 500 }).notNull(),
   isActive: boolean('is_active').default(true).notNull(),
   createdByUserId: uuid('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  createdByAdminId: uuid('created_by_admin_id').references(() => platformAdmins.id),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   uniqueIndex('categories_slug_unique').on(table.slug),
@@ -418,6 +468,7 @@ export const programs = pgTable('programs', {
   level: varchar('level', { length: 40 }).default('FOUNDATION').notNull(),
   isActive: boolean('is_active').default(true).notNull(),
   createdByUserId: uuid('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  createdByAdminId: uuid('created_by_admin_id').references(() => platformAdmins.id),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
@@ -454,6 +505,7 @@ export const opportunities = pgTable('opportunities', {
   id: uuid('id').defaultRandom().primaryKey(),
   organizationId: uuid('organization_id').references(() => organizations.id, { onDelete: 'set null' }),
   postedByUserId: uuid('posted_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  postedByAdminId: uuid('posted_by_admin_id').references(() => platformAdmins.id),
   title: varchar('title', { length: 160 }).notNull(),
   description: varchar('description', { length: 1500 }).notNull(),
   type: opportunityTypeEnum('type').default('JOB').notNull(),
@@ -509,6 +561,7 @@ export const sponsorships = pgTable('sponsorships', {
   status: sponsorshipStatusEnum('status').default('PLEDGED').notNull(),
   paymentReference: varchar('payment_reference', { length: 120 }),
   confirmedByUserId: uuid('confirmed_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  confirmedByAdminId: uuid('confirmed_by_admin_id').references(() => platformAdmins.id),
   confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
   notes: varchar('notes', { length: 1000 }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -544,6 +597,10 @@ export const programEnrollments = pgTable('program_enrollments', {
 ]);
 
 export const schema = {
+  platformAdmins,
+  platformAdminChallenges,
+  platformAdminSessions,
+  platformAdminUsedRefreshTokens,
   categories,
   programs,
   programCategories,

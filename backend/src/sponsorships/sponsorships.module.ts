@@ -4,7 +4,7 @@ import { AuditService } from '../audit/audit.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { DatabaseModule } from '../database.module';
 import { ProgramsModule } from '../programs/programs.module';
-import { PlatformAdminGuard } from '../verification/platform-admin.guard';
+import { PlatformAdminModule } from '../platform-admin/platform-admin.module';
 import {
   AdminSponsorshipsController,
   SponsorshipsController,
@@ -13,9 +13,9 @@ import {
 import { SponsorshipService } from './sponsorships.service';
 
 @Module({
-  imports: [DatabaseModule, ProgramsModule, JwtModule.register({})],
+  imports: [PlatformAdminModule, DatabaseModule, ProgramsModule, JwtModule.register({})],
   controllers: [SponsorshipsController, AdminSponsorshipsController, TalentSponsorsController],
-  providers: [SponsorshipService, AuditService, JwtAuthGuard, PlatformAdminGuard],
+  providers: [SponsorshipService, AuditService, JwtAuthGuard],
   exports: [SponsorshipService],
 })
 export class SponsorshipModule {}

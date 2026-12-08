@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { AuditService } from '../audit/audit.service';
 import { CategoriesService } from '../categories/categories.service';
 import { DatabaseService } from '../database';
@@ -122,35 +122,20 @@ export class OpportunitiesService {
     };
   }
 
-  async createOpportunity(actorUserId: string, input: CreateOpportunityDto) {
+  async createOpportunity(actor: string | { adminId: string }, input: CreateOpportunityDto) {
     await this.categoriesService.ensureSeeded();
 
-    const actor = await this.getActor(actorUserId);
-    const isAdmin = this.isMfaPlatformAdmin(actor);
-
-    let resolvedOrgId: string | null = input.organizationId ?? null;
-
-    if (!isAdmin) {
-      if (!resolvedOrgId) {
-        throw new BadRequestException('organizationId is required for employer postings');
-      }
-      await this.assertVerifiedOrgMember(actorUserId, resolvedOrgId);
-    } else if (resolvedOrgId) {
-      const [org] = await this.dbService.db
-        .select({ id: organizations.id })
-        .from(organizations)
-        .where(eq(organizations.id, resolvedOrgId))
-        .limit(1);
-      if (!org) {
-        throw new NotFoundException('Organization not found');
-      }
+    const resolvedOrgId = typeof actor === 'string' ? input.organizationId ?? null : null;
+    if (typeof actor === 'string') {
+      if (!resolvedOrgId) throw new BadRequestException('organizationId is required for employer postings');
+      await this.assertVerifiedOrgMember(actor, resolvedOrgId);
     }
 
     const uniqueCategoryIds = Array.from(new Set(input.categoryIds));
     const foundCategories = await this.dbService.db
       .select({ id: categories.id })
       .from(categories)
-      .where(inArray(categories.id, uniqueCategoryIds));
+      .where(and(inArray(categories.id, uniqueCategoryIds), eq(categories.isActive, true)));
     if (foundCategories.length !== uniqueCategoryIds.length) {
       throw new BadRequestException('One or more categoryIds are invalid');
     }
@@ -165,7 +150,8 @@ export class OpportunitiesService {
         .insert(opportunities)
         .values({
           organizationId: resolvedOrgId,
-          postedByUserId: actorUserId,
+          postedByUserId: typeof actor === 'string' ? actor : null,
+          postedByAdminId: typeof actor === 'string' ? null : actor.adminId,
           title: input.title.trim(),
           description: input.description.trim(),
           type: input.type,
@@ -183,19 +169,14 @@ export class OpportunitiesService {
         })),
       );
 
+      await this.audit.record({
+        ...(typeof actor === 'string' ? { actorUserId: actor } : { actorAdminId: actor.adminId }),
+        action: 'OPPORTUNITY_CREATED',
+        targetType: 'OPPORTUNITY',
+        targetId: opp.id,
+        metadata: { organizationId: resolvedOrgId, type: opp.type, categoryIds: uniqueCategoryIds },
+      }, tx);
       return opp;
-    });
-
-    await this.audit.record({
-      actorUserId,
-      action: 'OPPORTUNITY_CREATED',
-      targetType: 'OPPORTUNITY',
-      targetId: created.id,
-      metadata: {
-        organizationId: resolvedOrgId,
-        type: created.type,
-        categoryIds: uniqueCategoryIds,
-      },
     });
 
     return {
@@ -254,7 +235,14 @@ export class OpportunitiesService {
     };
   }
 
-  async listApplicants(actorUserId: string, opportunityId: string) {
+  listPlatformOpportunities(offset = 0, limit = 100) {
+    return this.dbService.db.select({
+      id: opportunities.id, title: opportunities.title, type: opportunities.type, isActive: opportunities.isActive,
+    }).from(opportunities).where(isNull(opportunities.organizationId))
+      .orderBy(desc(opportunities.createdAt), opportunities.id).limit(limit).offset(offset);
+  }
+
+  async listApplicants(actor: string | { adminId: string }, opportunityId: string) {
     const [opp] = await this.dbService.db
       .select()
       .from(opportunities)
@@ -264,12 +252,11 @@ export class OpportunitiesService {
       throw new NotFoundException('Opportunity not found');
     }
 
-    const actor = await this.getActor(actorUserId);
-    if (!this.isMfaPlatformAdmin(actor)) {
-      if (!opp.organizationId) {
-        throw new ForbiddenException('Only DBI admins can view applicants for platform-posted opportunities');
-      }
-      await this.assertVerifiedOrgMember(actorUserId, opp.organizationId);
+    if (typeof actor === 'string') {
+      if (!opp.organizationId) throw new ForbiddenException('This opportunity belongs to the platform');
+      await this.assertVerifiedOrgMember(actor, opp.organizationId);
+    } else if (opp.organizationId) {
+      throw new ForbiddenException('Only the verified employer can access this shortlist');
     }
 
     const apps = await this.dbService.db
@@ -314,7 +301,8 @@ export class OpportunitiesService {
         })
         .from(passportSkills)
         .innerJoin(skills, eq(passportSkills.skillId, skills.id))
-        .where(inArray(passportSkills.userId, userIds));
+        .where(and(inArray(passportSkills.userId, userIds),
+          typeof actor === 'string' ? undefined : eq(passportSkills.evidenceTier, 'VERIFIED')));
 
       for (const row of skillRows) {
         const arr = verifiedSkillsByUser.get(row.userId) ?? [];
@@ -328,6 +316,18 @@ export class OpportunitiesService {
       }
     }
 
+    if (typeof actor !== 'string') {
+      await this.audit.record({
+        actorAdminId: actor.adminId, action: 'OPPORTUNITY_SHORTLIST_VIEWED', targetType: 'OPPORTUNITY', targetId: opp.id,
+      });
+      return {
+        opportunityId: opp.id, title: opp.title, total: apps.length,
+        applicants: apps.map((item) => ({
+          applicationId: item.applicationId, displayName: item.displayName, status: item.status,
+          appliedAt: item.appliedAt, skills: verifiedSkillsByUser.get(item.userId) ?? [],
+        })),
+      };
+    }
     return {
       opportunityId: opp.id,
       title: opp.title,
@@ -337,22 +337,6 @@ export class OpportunitiesService {
         skills: verifiedSkillsByUser.get(a.userId) ?? [],
       })),
     };
-  }
-
-  private async getActor(userId: string) {
-    const [actor] = await this.dbService.db
-      .select({ id: users.id, platformRole: users.platformRole, mfaEnabled: users.mfaEnabled })
-      .from(users)
-      .where(eq(users.id, userId))
-      .limit(1);
-    if (!actor) {
-      throw new ForbiddenException('Authenticated user not found');
-    }
-    return actor;
-  }
-
-  private isMfaPlatformAdmin(actor: { platformRole: string; mfaEnabled: boolean }) {
-    return (actor.platformRole === 'DBI_ADMIN' || actor.platformRole === 'SUPER_ADMIN') && actor.mfaEnabled === true;
   }
 
   private async assertVerifiedOrgMember(userId: string, organizationId: string) {

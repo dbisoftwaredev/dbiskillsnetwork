@@ -7,6 +7,16 @@ import { ACCESS_COOKIE } from './lib/rules';
 // forwards the request to the API.
 export function proxy(request: NextRequest) {
   const headers = new Headers(request.headers);
+  const path = request.nextUrl.pathname.replace(/^\/api\/v1/, '');
+  if (path === '/admin' || path.startsWith('/admin/')) {
+    const refresh = request.cookies.get('dbi_admin_refresh')?.value;
+    headers.delete('cookie');
+    if (refresh && request.method === 'POST' && (path === '/admin/auth/refresh' || path === '/admin/auth/signout')) {
+      headers.set('cookie', 'dbi_admin_refresh=' + encodeURIComponent(refresh));
+    }
+    return NextResponse.next({ request: { headers } });
+  }
+
   const access = request.cookies.get(ACCESS_COOKIE)?.value;
   if (access && !headers.has('authorization') && headers.get('sec-fetch-site') !== 'cross-site') {
     headers.set('authorization', `Bearer ${access}`);
@@ -15,7 +25,6 @@ export function proxy(request: NextRequest) {
   headers.delete('cookie');
 
   // Local demo (next dev only; see lib/demo.ts): answered in memory by app/demo-api.
-  const path = request.nextUrl.pathname.replace(/^\/api\/v1/, '');
   const bearer = headers.get('authorization')?.replace(/^Bearer\s+/i, '');
   if (isDemoPath(path) || isDemoToken(bearer)) {
     return NextResponse.rewrite(new URL(`/demo-api${path}${request.nextUrl.search}`, request.url), { request: { headers } });

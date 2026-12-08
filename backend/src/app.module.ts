@@ -10,6 +10,7 @@ import { LocationsModule } from './locations/locations.module';
 import { OpportunitiesModule } from './opportunities/opportunities.module';
 import { OrganizationModule } from './organizations/organization.module';
 import { PassportModule } from './passport/passport.module';
+import { PlatformAdminModule } from './platform-admin/platform-admin.module';
 import { ProgramsModule } from './programs/programs.module';
 import { SponsorshipModule } from './sponsorships/sponsorships.module';
 import { StorageModule } from './storage/storage.module';
@@ -83,6 +84,7 @@ export class HealthController {
   imports: [
     DatabaseModule,
     AuthModule,
+    PlatformAdminModule,
     OrganizationModule,
     UsersModule,
     VerificationModule,
