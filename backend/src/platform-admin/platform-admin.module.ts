@@ -12,7 +12,7 @@ import { AuthService } from '../auth/auth.service';
 import { readConfig } from '../config';
 import { DatabaseService } from '../database';
 import { DatabaseModule } from '../database.module';
-import { auditLogs, credentialWalletItems, opportunities, organizationVerificationSubmissions, platformAdmins, programCohorts, programs, sponsorships, userProfiles, users } from '../schema';
+import { auditLogs, credentialWalletItems, opportunities, organizationVerificationSubmissions, platformAdmins, programCohorts, programs, sponsorships, talentProfiles, userProfiles, users } from '../schema';
 import { AdminAccount, adminProfile, PlatformAdminService, refreshSeconds } from './platform-admin.service';
 
 class PlatformAdminSignInDto extends ForgotPasswordDto {
@@ -235,11 +235,13 @@ class AdminAccountsController {
         email: users.email,
         accountType: users.accountType,
         displayName: userProfiles.displayName,
+        handle: talentProfiles.handle,
         state: userProfiles.state,
         lga: userProfiles.lga,
       })
       .from(users)
-      .leftJoin(userProfiles, eq(userProfiles.userId, users.id));
+      .leftJoin(userProfiles, eq(userProfiles.userId, users.id))
+      .leftJoin(talentProfiles, eq(talentProfiles.userId, users.id));
 
     if (cleanQuery && cleanQuery.length >= 2) {
       const pattern = `%${cleanQuery}%`;
@@ -247,6 +249,8 @@ class AdminAccountsController {
         .where(
           or(
             ilike(users.email, pattern),
+            ilike(sql`${users.id}::text`, pattern),
+            ilike(talentProfiles.handle, pattern),
             ilike(userProfiles.displayName, pattern),
             ilike(userProfiles.firstName, pattern),
             ilike(userProfiles.surname, pattern),

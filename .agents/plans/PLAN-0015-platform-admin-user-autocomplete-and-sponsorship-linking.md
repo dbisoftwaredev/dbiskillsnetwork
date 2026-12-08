@@ -53,7 +53,7 @@ Eliminate crude raw-UUID inputs and raw-UUID displays in the Platform Admin cons
 
 # For Backend API
 - **Features**
-  - Typeahead user search (`?q=`) on `GET /api/v1/admin/users` (case-insensitive `ILIKE` match on `users.email`, `user_profiles.display_name`, `user_profiles.first_name`, `user_profiles.surname`, bounded to `limit <= 20`, returning `id`, `email`, `displayName`, `accountType`, `state`, `lga`).
+  - Typeahead user search (`?q=`) on `GET /api/v1/admin/users` (case-insensitive `ILIKE` match on `users.email`, `users.id::text`, `talent_profiles.handle` username, `user_profiles.display_name`, `user_profiles.first_name`, `user_profiles.surname`, `state`, `lga`, bounded to `limit <= 20`, returning `id`, `email`, `handle`, `displayName`, `accountType`, `state`, `lga`).
   - Smart candidate linking on `POST /api/v1/sponsorships/:id/candidates` and `POST /api/v1/admin/sponsorships/:id/candidates`:
     - Accept `userId` (UUID) **or** `email` (`AddSponsoredCandidateDto`).
     - If `(cohortId, userId)` already exists in `program_enrollments` with `sponsorshipId === null`, update it to attach `sponsorshipId` (and optional `ageBand`/`notes`) and audit `SPONSORED_CANDIDATE_LINKED`.
