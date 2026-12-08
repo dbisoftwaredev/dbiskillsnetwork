@@ -1,10 +1,10 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { api, type Organization, type Tokens } from './api';
-import { isExpired, readClaims, type AccessClaims } from './rules';
+import { ACCESS_COOKIE, isExpired, readClaims, type AccessClaims } from './rules';
 
 // Tokens live only in httpOnly cookies; page JavaScript never sees them.
-const ACCESS = 'dbi_access';
+const ACCESS = ACCESS_COOKIE;
 const REFRESH = 'dbi_refresh';
 const CHALLENGE = 'dbi_challenge';
 const CHALLENGE_EMAIL = 'dbi_challenge_email';

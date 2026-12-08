@@ -1,4 +1,4 @@
-// Pure validation and formatting rules shared by forms and server actions.
+// Pure validation and formatting rules shared by forms, route handlers and server pages.
 // Kept free of React and Next imports so they can be unit tested directly.
 
 export const PASSWORD_MIN = 12;
@@ -52,6 +52,9 @@ export function safeNext(value: unknown, fallback = ''): string {
   if (!value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) return fallback;
   return value;
 }
+
+/** Name of the httpOnly cookie that holds the access token (lib/session.ts, proxy.ts). */
+export const ACCESS_COOKIE = 'dbi_access';
 
 export type AccountType = 'TALENT' | 'ORGANIZATION_REPRESENTATIVE';
 export type AccessClaims = { sub: string; email: string; accountType: AccountType; exp: number };

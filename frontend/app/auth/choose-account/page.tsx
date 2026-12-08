@@ -17,7 +17,7 @@ export default async function ChooseAccountPage() {
       <Heading eyebrow="One last step" title="How will you use" accent="your account?">
         Choose an individual account to head to your talent dashboard, or choose organization to set up a workspace.
       </Heading>
-      <AccountTypeForm />
+      <AccountTypeForm setupToken={setupToken} />
     </AuthShell>
   );
 }

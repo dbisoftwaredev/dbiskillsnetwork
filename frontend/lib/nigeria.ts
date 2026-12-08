@@ -1,5 +1,5 @@
 // Nigeria's 36 states and the Federal Capital Territory, each with its local government areas
-// (774 in all, counting the FCT's six area councils). Served to the browser by app/geo/*.
+// (774 in all, counting the FCT's six area councils). The API's GET /locations/states is the live list; this copy answers it in the local demo (lib/demo.ts).
 // Source: github.com/temikeezy/nigeria-geojson-data (data/lgas.json).
 
 const LGAS: Record<string, readonly string[]> = {

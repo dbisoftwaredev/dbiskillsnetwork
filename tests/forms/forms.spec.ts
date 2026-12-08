@@ -1,0 +1,487 @@
+import { test as base, expect, type Page, type Request } from '@playwright/test';
+
+// Every form in the frontend, driven in a browser against the production build and the mock API.
+// Each flow checks what the person sees and what the browser sent: the real /api/v1 endpoint, a JSON
+// body and the true status code (AGENTS.md section 5.4), never a Server Action.
+
+const PASSWORD = 'correct-horse-battery';
+const MOCK = 'http://127.0.0.1:3001';
+
+const test = base.extend<{ transport: void }>({
+  transport: [async ({ page }, use) => {
+    const requests: Request[] = [];
+    page.on('request', (request) => requests.push(request));
+    await use();
+    for (const request of requests) {
+      const headers = request.headers();
+      const where = `${request.method()} ${request.url()}`;
+      expect(headers['next-action'], `${where} is a Server Action`).toBeUndefined();
+      expect(headers['content-type'] ?? '', `${where} is multipart`).not.toContain('multipart/form-data');
+      if (new URL(request.url()).pathname.startsWith('/api/v1/') && request.postData()) expect(headers['content-type'], where).toBe('application/json');
+    }
+  }, { auto: true }],
+});
+
+let serial = 0;
+const address = (prefix: string) => `${prefix}.${Date.now().toString(36)}${process.pid}${serial++}@example.com`;
+
+/** Opens a page and waits until its JavaScript has taken over the forms. */
+async function open(page: Page, url: string) {
+  await page.goto(url);
+  await page.waitForLoadState('networkidle');
+}
+
+/** The response to one API call made by the page. */
+const reply = (page: Page, method: string, path: string) =>
+  page.waitForResponse((response) => new URL(response.url()).pathname === `/api/v1${path}` && response.request().method() === method);
+
+async function fillSignIn(page: Page, email: string, password = PASSWORD) {
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+}
+
+async function signIn(page: Page, email: string, next = '') {
+  await open(page, `/auth/login${next ? `?next=${encodeURIComponent(next)}` : ''}`);
+  await fillSignIn(page, email);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.waitForURL((url) => !url.pathname.startsWith('/auth/login'));
+  await page.waitForLoadState('networkidle');
+}
+
+test.describe('sign up and confirm email', () => {
+  test('missing answers are caught in the browser without calling the API', async ({ page }) => {
+    await open(page, '/auth/signup');
+    let called = false;
+    page.on('request', (request) => { if (request.url().includes('/api/v1/auth/signup')) called = true; });
+    await page.getByRole('button', { name: 'Create account' }).click();
+    await expect(page.getByText('Enter your email address.')).toBeVisible();
+    await expect(page.getByText('Use at least 12 characters.')).toBeVisible();
+    await expect(page.getByText('You need to accept the Terms of Use to continue.')).toBeVisible();
+    await expect(page.getByText('You need to acknowledge the Privacy Notice to continue.')).toBeVisible();
+    expect(called).toBe(false);
+  });
+
+  test('an email already in use shows the 409 against the email field', async ({ page }) => {
+    const email = address('taken');
+    await open(page, '/auth/signup');
+    await fillSignIn(page, email);
+    await page.getByLabel(/I accept the/).check({ force: true });
+    await page.getByLabel(/I’ve read the/).check({ force: true });
+    const [response] = await Promise.all([reply(page, 'POST', '/auth/signup'), page.getByRole('button', { name: 'Create account' }).click()]);
+    expect(response.status()).toBe(409);
+    await expect(page.getByText('An account already uses this email. Sign in instead.')).toBeVisible();
+    await expect(page.getByLabel('Email')).toHaveValue(email);
+    await expect(page.getByRole('button', { name: 'Create account' })).toBeEnabled();
+  });
+
+  test('a new account is accepted (202) and told to check email', async ({ page }) => {
+    const email = address('new');
+    await open(page, '/auth/signup');
+    await fillSignIn(page, email);
+    await page.getByLabel(/I accept the/).check({ force: true });
+    await page.getByLabel(/I’ve read the/).check({ force: true });
+    await page.getByLabel(/Send me occasional news/).check({ force: true });
+    const [response] = await Promise.all([reply(page, 'POST', '/auth/signup'), page.getByRole('button', { name: 'Create account' }).click()]);
+    expect(response.status()).toBe(202);
+    expect(response.request().postDataJSON()).toEqual({ email, password: PASSWORD, termsAccepted: true, privacyAccepted: true, marketingOptIn: true });
+    await expect(page.getByText('Check your email')).toBeVisible();
+    await expect(page.getByText(email)).toBeVisible();
+  });
+
+  test('a used confirmation link says so; a good one leads to choosing an individual account', async ({ page }) => {
+    await open(page, '/auth/verify-email?token=stale');
+    const [bad] = await Promise.all([reply(page, 'POST', '/auth/verify-email'), page.getByRole('button', { name: 'Confirm my email' }).click()]);
+    expect(bad.status()).toBe(401);
+    await expect(page.getByText('This link has expired or was already used.')).toBeVisible();
+
+    const email = address('person');
+    await open(page, `/auth/verify-email?token=${encodeURIComponent(`verify:${email}`)}`);
+    const [good] = await Promise.all([reply(page, 'POST', '/auth/verify-email'), page.getByRole('button', { name: 'Confirm my email' }).click()]);
+    expect(good.status()).toBe(200);
+    await page.waitForURL('**/auth/choose-account');
+    await page.waitForLoadState('networkidle');
+
+    const [setup] = await Promise.all([reply(page, 'POST', '/auth/complete-account-setup'), page.getByRole('button', { name: 'Continue' }).click()]);
+    expect(setup.status()).toBe(200);
+    expect(setup.request().postDataJSON()).toEqual({ setupToken: `setup:${email}`, accountType: 'TALENT' });
+    await page.waitForURL('**/onboarding/talent'); // a new talent completes their profile first
+  });
+
+  test('choosing an organization account leads to workspace setup', async ({ page }) => {
+    const email = address('orgnew');
+    await open(page, `/auth/verify-email?token=${encodeURIComponent(`verify:${email}`)}`);
+    await page.getByRole('button', { name: 'Confirm my email' }).click();
+    await page.waitForURL('**/auth/choose-account');
+    await page.waitForLoadState('networkidle');
+    await page.getByRole('radio', { name: /For an organization/ }).check({ force: true });
+    const [setup] = await Promise.all([reply(page, 'POST', '/auth/complete-account-setup'), page.getByRole('button', { name: 'Continue' }).click()]);
+    expect(setup.request().postDataJSON().accountType).toBe('ORGANIZATION_REPRESENTATIVE');
+    await page.waitForURL('**/onboarding/organization');
+  });
+});
+
+test.describe('sign in', () => {
+  test('a wrong password shows the 401 and keeps the email', async ({ page }) => {
+    const email = address('ready');
+    await open(page, '/auth/login');
+    await fillSignIn(page, email, 'not-the-password');
+    const [response] = await Promise.all([reply(page, 'POST', '/auth/signin'), page.getByRole('button', { name: 'Sign in' }).click()]);
+    expect(response.status()).toBe(401);
+    expect(response.request().postDataJSON()).toEqual({ email, password: 'not-the-password' });
+    expect(await response.json()).toEqual({ message: 'Invalid email or password' });
+    await expect(page.locator('.ui-alert-error')).toHaveText('Invalid email or password.');
+    await expect(page.getByLabel('Email')).toHaveValue(email);
+    await expect(page.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+    expect(new URL(page.url()).search).toBe('');
+  });
+
+  test('too many attempts shows the 429 message', async ({ page }) => {
+    await open(page, '/auth/login');
+    await fillSignIn(page, address('throttled'));
+    const [response] = await Promise.all([reply(page, 'POST', '/auth/signin'), page.getByRole('button', { name: 'Sign in' }).click()]);
+    expect(response.status()).toBe(429);
+    await expect(page.locator('.ui-alert-error')).toHaveText('Too many attempts. Wait a minute, then try again.');
+  });
+
+  test('empty fields are caught in the browser', async ({ page }) => {
+    await open(page, '/auth/login');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page.getByText('Enter your email address.')).toBeVisible();
+    await expect(page.getByText('Enter your password.')).toBeVisible();
+  });
+
+  test('a talent with a complete profile lands on the dashboard; tokens never reach page scripts', async ({ page, request }) => {
+    const email = address('ready');
+    await signIn(page, email);
+    await expect(page).toHaveURL(/\/talent$/);
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Ada');
+    expect(await page.evaluate(() => document.cookie)).not.toContain('dbi_');
+    const cookies = await page.context().cookies();
+    for (const name of ['dbi_access', 'dbi_refresh']) expect(cookies.find((c) => c.name === name)?.httpOnly, name).toBe(true);
+
+    // The proxy adds the bearer token from the cookie, and the site's cookies are not passed on to the API.
+    const me = await page.evaluate(() => fetch('/api/v1/users/me').then((r) => r.status));
+    expect(me).toBe(200);
+    const seen = ((await (await request.get(`${MOCK}/__log`)).json()) as { path: string; email: string; bearer: boolean; cookie: boolean }[])
+      .filter((entry) => entry.path === '/users/me' && entry.email === email);
+    expect(seen.length).toBeGreaterThan(0);
+    for (const entry of seen) expect(entry).toMatchObject({ bearer: true, cookie: false });
+  });
+
+  test('the page asked for before signing in opens afterwards, and an outside address is ignored', async ({ page }) => {
+    await signIn(page, address('ready'), '/account/security');
+    await expect(page).toHaveURL(/\/account\/security$/);
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await page.waitForURL('**/auth/login?notice=signed-out');
+    await signIn(page, address('ready'), '//evil.example');
+    await expect(page).toHaveURL(/localhost:3900\/talent$/);
+  });
+
+  test('an account that has not chosen its type is sent to choose it', async ({ page }) => {
+    await signIn(page, address('fresh'));
+    await expect(page).toHaveURL(/\/auth\/choose-account$/);
+  });
+
+  test('email code: a wrong code shows the 401, the right one signs in', async ({ page }) => {
+    const email = address('mfa');
+    await signIn(page, email);
+    await expect(page).toHaveURL(/\/auth\/mfa$/);
+    await expect(page.getByText(email)).toBeVisible();
+
+    await page.getByLabel('Verification code').fill('12');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByText('Enter the 6-digit code from your email.')).toBeVisible();
+
+    await page.getByLabel('Verification code').fill('000000');
+    const [wrong] = await Promise.all([reply(page, 'POST', '/auth/mfa/challenge'), page.getByRole('button', { name: 'Continue' }).click()]);
+    expect(wrong.status()).toBe(401);
+    expect(wrong.request().postDataJSON()).toEqual({ challengeToken: `challenge:${email}`, code: '000000' });
+    await expect(page.getByText('That code didn’t work. Check it, or sign in again for a new one.')).toBeVisible();
+
+    await page.getByLabel('Verification code').fill('123456');
+    const [right] = await Promise.all([reply(page, 'POST', '/auth/mfa/challenge'), page.getByRole('button', { name: 'Continue' }).click()]);
+    expect(right.status()).toBe(200);
+    await page.waitForURL('**/onboarding/talent');
+    expect((await page.context().cookies()).some((c) => c.name === 'dbi_challenge')).toBe(false);
+  });
+
+  test('before the page scripts load, a submitted form never puts the password in the address', async ({ browser }) => {
+    const context = await browser.newContext({ javaScriptEnabled: false, baseURL: 'http://localhost:3900' });
+    const page = await context.newPage();
+    await page.goto('/auth/login');
+    await fillSignIn(page, address('ready'));
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.waitForLoadState('load');
+    expect(page.url()).not.toContain(PASSWORD);
+    expect(page.url()).not.toContain('password');
+    await context.close();
+  });
+});
+
+test.describe('password reset', () => {
+  test('asking for a link is accepted and confirmed on screen', async ({ page }) => {
+    const email = address('ready');
+    await open(page, '/auth/forgot-password');
+    await page.getByRole('button', { name: 'Send reset link' }).click();
+    await expect(page.getByText('Enter your email address.')).toBeVisible();
+    await page.getByLabel('Email').fill(email);
+    const [response] = await Promise.all([reply(page, 'POST', '/auth/forgot-password'), page.getByRole('button', { name: 'Send reset link' }).click()]);
+    expect(response.status()).toBe(202);
+    expect(response.request().postDataJSON()).toEqual({ email });
+    await expect(page.getByText('Check your email')).toBeVisible();
+  });
+
+  test('mismatched passwords are caught; a used link shows the 401; a good link changes the password', async ({ page }) => {
+    await open(page, '/auth/reset-password?token=stale');
+    await page.getByLabel('New password', { exact: true }).fill(PASSWORD);
+    await page.getByLabel('Confirm new password', { exact: true }).fill(`${PASSWORD}-typo`);
+    await page.getByRole('button', { name: 'Change password' }).click();
+    await expect(page.getByText('Passwords don’t match.')).toBeVisible();
+
+    await page.getByLabel('Confirm new password', { exact: true }).fill(PASSWORD);
+    const [bad] = await Promise.all([reply(page, 'POST', '/auth/reset-password'), page.getByRole('button', { name: 'Change password' }).click()]);
+    expect(bad.status()).toBe(401);
+    await expect(page.getByText('This reset link has expired or was already used. Request a new one.')).toBeVisible();
+
+    await open(page, '/auth/reset-password?token=good-reset');
+    await page.getByLabel('New password', { exact: true }).fill(PASSWORD);
+    await page.getByLabel('Confirm new password', { exact: true }).fill(PASSWORD);
+    const [good] = await Promise.all([reply(page, 'POST', '/auth/reset-password'), page.getByRole('button', { name: 'Change password' }).click()]);
+    expect(good.status()).toBe(200);
+    expect(good.request().postDataJSON()).toEqual({ token: 'good-reset', password: PASSWORD });
+    await expect(page.getByText('Password changed')).toBeVisible();
+  });
+});
+
+test.describe('security and session', () => {
+  test('turning on email codes: wrong code shows the 401, right code turns them on', async ({ page }) => {
+    await signIn(page, address('ready'), '/account/security');
+    const [start] = await Promise.all([reply(page, 'POST', '/auth/mfa/setup'), page.getByRole('button', { name: 'Turn on email codes' }).click()]);
+    expect(start.status()).toBe(200);
+    await page.waitForURL('**/account/security?step=verify');
+    await page.waitForLoadState('networkidle');
+
+    await page.getByLabel('Verification code').fill('000000');
+    const [wrong] = await Promise.all([reply(page, 'POST', '/auth/mfa/verify'), page.getByRole('button', { name: 'Confirm code' }).click()]);
+    expect(wrong.status()).toBe(401);
+    await expect(page.getByText('That code didn’t work. Check it, or send a new one.')).toBeVisible();
+    await expect(page).toHaveURL(/step=verify/); // a wrong code is not mistaken for a lapsed session
+
+    await page.getByLabel('Verification code').fill('123456');
+    const [right] = await Promise.all([reply(page, 'POST', '/auth/mfa/verify'), page.getByRole('button', { name: 'Confirm code' }).click()]);
+    expect(right.status()).toBe(200);
+    await expect(page.getByText('Email codes are on')).toBeVisible();
+    const names = (await page.context().cookies()).map((c) => c.name);
+    expect(names).not.toContain('dbi_challenge');
+    expect(names).not.toContain('dbi_refresh'); // the API revoked it
+  });
+
+  test('email codes already on shows the 409 as a notice', async ({ page }) => {
+    await signIn(page, address('secured'), '/account/security');
+    const [response] = await Promise.all([reply(page, 'POST', '/auth/mfa/setup'), page.getByRole('button', { name: 'Turn on email codes' }).click()]);
+    expect(response.status()).toBe(409);
+    await expect(page.getByText('Email codes are already on for your account.')).toBeVisible();
+  });
+
+  test('signing out clears the session and protected pages ask to sign in again', async ({ page }) => {
+    await signIn(page, address('ready'));
+    const done = page.waitForResponse((response) => new URL(response.url()).pathname === '/session' && response.request().method() === 'DELETE');
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    expect((await done).status()).toBe(200);
+    await page.waitForURL('**/auth/login?notice=signed-out');
+    await expect(page.getByText('You’ve signed out.')).toBeVisible();
+    expect((await page.context().cookies()).filter((c) => c.name.startsWith('dbi_'))).toEqual([]);
+    await page.goto('/talent');
+    await expect(page).toHaveURL(/\/auth\/login\?next=%2Ftalent$/);
+  });
+
+  test('a form left open past the access token is saved after a silent renewal', async ({ page }) => {
+    await signIn(page, address('ready'));
+    await open(page, '/onboarding/talent');
+    await page.context().clearCookies({ name: 'dbi_access' });
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    const statuses: number[] = [];
+    page.on('response', (response) => { if (new URL(response.url()).pathname === '/api/v1/users/me') statuses.push(response.status()); });
+    const renewed = page.waitForResponse((response) => new URL(response.url()).pathname === '/session' && response.request().method() === 'PUT');
+    await page.getByRole('button', { name: 'Save profile' }).click();
+    expect((await renewed).status()).toBe(200);
+    await page.waitForURL((url) => url.pathname === '/talent');
+    expect(statuses).toEqual([401, 200]);
+  });
+
+  test('when the session cannot be renewed, the person signs in and comes back', async ({ page }) => {
+    await signIn(page, address('ready'));
+    await open(page, '/onboarding/talent');
+    await page.context().clearCookies();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('button', { name: 'Save profile' }).click();
+    await page.waitForURL('**/auth/login?next=%2Fonboarding%2Ftalent');
+  });
+
+  test('the session endpoint refuses other sites, non-JSON bodies and unreadable tokens', async ({ request }) => {
+    expect(await (await request.get('/session')).json()).toEqual({ signedIn: false });
+    const json = { 'content-type': 'application/json' };
+    expect((await request.post('/session', { headers: { ...json, 'sec-fetch-site': 'cross-site' }, data: {} })).status()).toBe(403);
+    expect((await request.post('/session', { headers: { 'content-type': 'text/plain' }, data: '{}' })).status()).toBe(415);
+    expect((await request.post('/session', { headers: json, data: { accessToken: 'junk', refreshToken: 'r', expiresIn: 900 } })).status()).toBe(400);
+    expect((await request.post('/session', { headers: json, data: {} })).status()).toBe(400);
+    expect((await request.put('/session')).status()).toBe(401);
+    expect((await request.delete('/session', { headers: { 'sec-fetch-site': 'cross-site' } })).status()).toBe(403);
+    // Without a session cookie nothing is added, and a cross-site request never gets the token.
+    expect((await request.get('/api/v1/users/me')).status()).toBe(401);
+    expect((await request.post('/demo-api/auth/signin', { headers: json, data: { email: 'a@example.com' } })).status()).toBe(404);
+  });
+});
+
+test.describe('complete your profile', () => {
+  test('each step checks its answers, then everything is saved in one PATCH and reads back', async ({ page }) => {
+    await signIn(page, address('person'));
+    await expect(page).toHaveURL(/\/onboarding\/talent$/);
+
+    await page.getByRole('button', { name: 'Continue' }).click();
+    for (const message of ['Enter your first name.', 'Enter your surname.', 'Enter your date of birth.', 'Choose your gender.', 'Choose your marital status.']) {
+      await expect(page.getByText(message)).toBeVisible();
+    }
+    await page.getByLabel('First name').fill('Ada');
+    await page.getByLabel('Other names').fill('Ngozi');
+    await page.getByLabel('Surname').fill('Obi');
+    await page.getByLabel('Date of birth').fill('2012-01-01');
+    await page.getByRole('radio', { name: 'Female' }).check({ force: true });
+    await page.getByLabel('Marital status').selectOption('SINGLE');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByText('You need to be at least 16 to join.')).toBeVisible();
+    await page.getByLabel('Date of birth').fill('2000-05-01');
+    await page.getByRole('button', { name: 'Continue' }).click();
+
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Where are you from?');
+    await expect(page.getByLabel('Local government of origin')).toBeDisabled();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByText('Choose your state of origin.')).toBeVisible();
+    await page.getByLabel('State of origin').selectOption('Lagos');
+    await expect(page.getByLabel('Local government of origin').locator('option')).toHaveText(['Select a local government', 'Epe', 'Ikeja']);
+    await page.getByLabel('Local government of origin').selectOption('Ikeja');
+    await page.getByLabel('State of origin').selectOption('Anambra'); // changing the state clears the local government
+    await expect(page.getByLabel('Local government of origin')).toHaveValue('');
+    await page.getByLabel('Local government of origin').selectOption('Awka South');
+    await page.getByLabel('State of residence').selectOption('Lagos');
+    await page.getByRole('button', { name: 'Continue' }).click();
+
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('What are you aiming for?');
+    await page.getByRole('button', { name: 'Open my dashboard' }).click();
+    await expect(page.getByText('Choose the goal that fits you best.')).toBeVisible();
+    await page.getByRole('radio', { name: /Find a job/ }).check({ force: true });
+
+    await page.getByLabel('Role you’re aiming for').fill('Reject Me');
+    const [refused] = await Promise.all([reply(page, 'PATCH', '/users/me'), page.getByRole('button', { name: 'Open my dashboard' }).click()]);
+    expect(refused.status()).toBe(400);
+    await expect(page.locator('.ui-alert-error')).toHaveText('TargetOccupation is not allowed.');
+    await expect(page.getByRole('button', { name: 'Open my dashboard' })).toBeEnabled();
+
+    await page.getByLabel('Role you’re aiming for').fill('Data Analyst');
+    const [saved] = await Promise.all([reply(page, 'PATCH', '/users/me'), page.getByRole('button', { name: 'Open my dashboard' }).click()]);
+    expect(saved.status()).toBe(200);
+    expect(saved.request().postDataJSON()).toEqual({
+      firstName: 'Ada', otherNames: 'Ngozi', surname: 'Obi', dateOfBirth: '2000-05-01', gender: 'FEMALE', maritalStatus: 'SINGLE',
+      stateOfOrigin: 'Anambra', lgaOfOrigin: 'Awka South', stateOfResidence: 'Lagos', primaryGoal: 'FIND_JOB', targetOccupation: 'Data Analyst', onboardingStep: 'SKILLS',
+    });
+    await page.waitForURL((url) => url.pathname === '/talent');
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Ada');
+    expect(await page.evaluate(() => window.localStorage.getItem('dsl.profile.v1'))).toBeNull();
+
+    // Editing: the form refills from the API.
+    await open(page, '/onboarding/talent');
+    await expect(page.getByLabel('First name')).toHaveValue('Ada');
+    await expect(page.getByLabel('Other names')).toHaveValue('Ngozi');
+    await expect(page.getByLabel('Date of birth')).toHaveValue('2000-05-01');
+    await expect(page.getByRole('radio', { name: 'Female' })).toBeChecked();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByLabel('State of origin')).toHaveValue('Anambra');
+    await expect(page.getByLabel('Local government of origin')).toHaveValue('Awka South');
+    await expect(page.getByLabel('State of residence')).toHaveValue('Lagos');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByLabel('Role you’re aiming for')).toHaveValue('Data Analyst');
+    await expect(page.getByRole('button', { name: 'Save profile' })).toBeVisible();
+  });
+});
+
+test.describe('organization workspace', () => {
+  test('create a workspace, edit it, invite and remove teammates', async ({ page }) => {
+    const email = address('org');
+    await signIn(page, email);
+    await expect(page).toHaveURL(/\/onboarding\/organization$/);
+
+    await page.getByLabel('CAC registration number').fill('hello');
+    await page.getByRole('button', { name: 'Create workspace' }).click();
+    await expect(page.getByText('Enter your organization’s name.')).toBeVisible();
+    await expect(page.getByText('Use the number on your CAC certificate, for example RC123456.')).toBeVisible();
+
+    await page.getByLabel('Organization name').fill('Reject Me Ltd');
+    await page.getByLabel('CAC registration number').fill('rc 123456');
+    const [refused] = await Promise.all([reply(page, 'POST', '/organizations'), page.getByRole('button', { name: 'Create workspace' }).click()]);
+    expect(refused.status()).toBe(400);
+    await expect(page.locator('.ui-alert-error')).toHaveText('Name is not allowed.');
+
+    await page.getByLabel('Organization name').fill('Fibrelink Ltd');
+    await page.getByLabel('Sector').selectOption('Telecommunications');
+    const [created] = await Promise.all([reply(page, 'POST', '/organizations'), page.getByRole('button', { name: 'Create workspace' }).click()]);
+    expect(created.status()).toBe(201);
+    expect(created.request().postDataJSON()).toEqual({ name: 'Fibrelink Ltd', cacRegistrationNumber: 'RC123456', sector: 'Telecommunications' });
+    await page.waitForURL(/\/organization\?org=org-\d+&created=1$/);
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByText('Your workspace is ready. Next, invite your team.')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Fibrelink Ltd');
+
+    // Edit: saved with PATCH, and the server-rendered heading follows.
+    await page.getByLabel('Organization name').fill('Fibrelink Nigeria');
+    const [edited] = await Promise.all([reply(page, 'PATCH', new URL(page.url()).searchParams.get('org')!.replace(/^/, '/organizations/')), page.getByRole('button', { name: 'Save changes' }).click()]);
+    expect(edited.status()).toBe(200);
+    expect(edited.request().postDataJSON()).toEqual({ name: 'Fibrelink Nigeria', cacRegistrationNumber: 'RC123456', sector: 'Telecommunications' });
+    await expect(page.getByText('Changes saved.')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Fibrelink Nigeria');
+
+    // Invite: bad address, someone already in the team (409), then a new colleague (201).
+    const invite = page.getByRole('button', { name: 'Send invitation' });
+    await page.getByLabel('Email address').fill('not-an-email');
+    await invite.click();
+    await expect(page.getByText('Enter a valid email address, like name@company.com.')).toBeVisible();
+    await page.getByLabel('Email address').fill('teammate@example.com');
+    const [clash] = await Promise.all([page.waitForResponse((r) => r.url().endsWith('/members/invite')), invite.click()]);
+    expect(clash.status()).toBe(409);
+    await expect(page.getByText('This person is already in your workspace.')).toBeVisible();
+    await page.getByLabel('Email address').fill('Colleague@Example.com');
+    await page.getByRole('radio', { name: /Reviewer/ }).check({ force: true });
+    const [invited] = await Promise.all([page.waitForResponse((r) => r.url().endsWith('/members/invite')), invite.click()]);
+    expect(invited.status()).toBe(201);
+    expect(invited.request().postDataJSON()).toEqual({ email: 'colleague@example.com', role: 'REVIEWER' });
+    await expect(page.getByText('Invitation sent to colleague@example.com. It expires in 7 days.')).toBeVisible();
+    await expect(page.getByLabel('Email address')).toHaveValue('');
+
+    // Remove: ask first, then DELETE, and the server-rendered list follows.
+    await expect(page.getByText('teammate@example.com')).toBeVisible();
+    await page.getByRole('button', { name: 'Remove teammate@example.com' }).click();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('button', { name: 'Remove teammate@example.com' }).click();
+    const [removed] = await Promise.all([page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().includes('/members/')), page.getByRole('button', { name: 'Yes, remove' }).click()]);
+    expect(removed.status()).toBe(200);
+    expect(new URL(removed.url()).pathname).toMatch(/^\/api\/v1\/organizations\/org-\d+\/members\/u-teammate$/);
+    await expect(page.getByText('teammate@example.com')).toHaveCount(0);
+    await expect(page.getByText('1 member')).toBeVisible();
+  });
+
+  test('an invitation link: a used one shows the error, a good one joins the workspace', async ({ page }) => {
+    await signIn(page, address('org'), '/organization/invitations/accept?token=stale');
+    const [bad] = await Promise.all([reply(page, 'POST', '/organizations/invitations/accept'), page.getByRole('button', { name: 'Join workspace' }).click()]);
+    expect(bad.status()).toBe(400);
+    await expect(page.locator('.ui-alert-error')).toHaveText('This invitation has expired or was already used.');
+
+    await open(page, '/organization/invitations/accept?token=good-invite');
+    const [good] = await Promise.all([reply(page, 'POST', '/organizations/invitations/accept'), page.getByRole('button', { name: 'Join workspace' }).click()]);
+    expect(good.status()).toBe(200);
+    expect(good.request().postDataJSON()).toEqual({ token: 'good-invite' });
+    await page.waitForURL(/\/organization\?org=org-\d+&joined=1$/);
+    await expect(page.getByText('You’ve joined Invited Co.')).toBeVisible();
+    await expect(page.getByText('Only owners and admins can invite teammates.')).toBeVisible();
+  });
+});

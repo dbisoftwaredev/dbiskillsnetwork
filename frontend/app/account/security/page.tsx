@@ -22,7 +22,7 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
         {verifying ? (
           <>
             <p>We sent a 6-digit code to <strong>{session.email}</strong>.</p>
-            <ConfirmMfaForm secondsLeft={challenge.secondsLeft} home={home} />
+            <ConfirmMfaForm secondsLeft={challenge.secondsLeft} home={home} challengeToken={challenge.token} />
             <p className="ui-muted"><a href="/account/security">Didn’t get it? Start again</a></p>
           </>
         ) : (

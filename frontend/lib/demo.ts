@@ -6,21 +6,25 @@
 // there, demo tokens are ignored and every request goes to the real API.
 
 import { ASSESSMENTS, COURSES, OPPORTUNITIES, TAXONOMY } from './demo-catalog';
+import { DEMO_ENABLED, demoClaims as claimsOf, isDemoToken } from './demo-gate';
+import { STATES, lgasFor, stateSlug } from './nigeria';
 import type { PassportSkill, Visibility } from './talent';
 
 type AccountType = 'TALENT' | 'ORGANIZATION_REPRESENTATIVE';
 type Role = 'OWNER' | 'ADMIN' | 'RECRUITER' | 'REVIEWER';
 
-export const DEMO_ENABLED = process.env.NODE_ENV !== 'production';
+export { DEMO_ENABLED, isDemoPath } from './demo-gate';
 
 type DemoOrg = { id: string; name: string; cacRegistrationNumber: string | null; sector: string | null; verificationStatus: 'UNVERIFIED' | 'PENDING_REVIEW' | 'VERIFIED' | 'REJECTED'; createdAt: string; members: { userId: string; email: string; role: Role; joinedAt: string }[] };
 type DemoAccount = {
   id: string; email: string; accountType: AccountType; mfaEnabled: boolean; createdAt: string;
-  profile: { displayName: string | null; location: string | null };
+  profile: { displayName: string | null; location: string | null } & Partial<Record<(typeof PERSONAL)[number], string | null>>;
   onboarding: { primaryGoal: string | null; persona: string | null; targetOccupation: string | null; step: string; completedAt: string | null };
   passport: { handle: string; visibility: Visibility; skills: PassportSkill[] };
   applied: string[];
 };
+
+const PERSONAL = ['firstName', 'otherNames', 'surname', 'dateOfBirth', 'gender', 'maritalStatus', 'stateOfOrigin', 'lgaOfOrigin', 'stateOfResidence'] as const;
 
 // Survives dev hot reloads; resets when the dev server restarts.
 type DemoStore = { accounts: Map<string, DemoAccount>; orgs: Map<string, DemoOrg> };
@@ -29,11 +33,6 @@ const store: DemoStore = holder.__dbiDemo ?? (holder.__dbiDemo = { accounts: new
 
 const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
 const idFor = (email: string) => `demo-${Buffer.from(email).toString('hex').slice(0, 24)}`;
-
-function claimsOf(token: unknown): { sub: string; email: string; accountType: AccountType; demo?: boolean } | null {
-  if (typeof token !== 'string') return null;
-  try { return JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')); } catch { return null; }
-}
 
 /** Creates (or reuses) a demo account and returns tokens shaped like the API's. */
 export function demoTokens(email: string, accountType?: AccountType) {
@@ -58,7 +57,7 @@ export function isDemoRequest(token: string | undefined, body: unknown, path = '
   if (!DEMO_ENABLED) return false;
   if (path.startsWith('/passport/public/')) return [...store.accounts.values()].some((a) => path.endsWith(`/${a.passport.handle}`));
   const refresh = body && typeof body === 'object' ? (body as { refreshToken?: unknown }).refreshToken : undefined;
-  return Boolean(claimsOf(token)?.demo || claimsOf(refresh)?.demo);
+  return isDemoToken(token) || isDemoToken(refresh);
 }
 
 type Result = { ok: true; status: number; data: unknown } | { ok: false; status: number; message: string };
@@ -69,7 +68,8 @@ function me(account: DemoAccount) {
   const { passport: _passport, applied: _applied, ...rest } = account;
   const memberships = [...store.orgs.values()].flatMap((org) => org.members.filter((m) => m.userId === account.id)
     .map((m) => ({ organizationId: org.id, name: org.name, verificationStatus: org.verificationStatus, role: m.role })));
-  return { ...rest, emailVerified: true, memberships };
+  const complete = Boolean((account.profile.displayName || account.profile.firstName) && account.onboarding.primaryGoal && account.onboarding.targetOccupation);
+  return { ...rest, profile: { ...account.profile, complete }, emailVerified: true, memberships };
 }
 
 const orgView = (org: DemoOrg, userId: string) => {
@@ -87,6 +87,12 @@ export function demoResponse(path: string, method: string, body: unknown, token:
     return c ? ok(demoTokens(c.email, c.accountType)) : fail(401, 'Session expired.');
   }
   if (path === '/auth/signout') return ok();
+  // Any email and password signs in; a new account skips email confirmation.
+  if (path === '/auth/signin' || path === '/auth/signup') {
+    const email = String(input.email ?? '').trim().toLowerCase();
+    if (!email) return fail(400, 'Enter your email address.');
+    return path === '/auth/signup' ? ok(demoTokens(email, 'TALENT'), 201) : ok(demoTokens(email));
+  }
 
   if (path.startsWith('/passport/public/')) {
     const owner = [...store.accounts.values()].find((a) => path.endsWith(`/${a.passport.handle}`));
@@ -95,13 +101,28 @@ export function demoResponse(path: string, method: string, body: unknown, token:
       location: owner.profile.location, skills: owner.passport.skills.map(({ name, domain, evidenceTier }) => ({ name, domain, evidenceTier })) });
   }
 
+  if (path === '/locations/states' && method === 'GET') {
+    return ok({ total: STATES.length, states: STATES.map((name) => ({ code: stateSlug(name), name, lgaCount: lgasFor(name).length, lgas: [...lgasFor(name)] })) });
+  }
+
   const c = claimsOf(token);
   const account = c ? store.accounts.get(c.email) : undefined;
   if (!c || !account) return fail(401, 'Your demo session has ended. Sign in again.');
 
+  if (path === '/auth/complete-account-setup') {
+    const type = input.accountType;
+    if (type !== 'TALENT' && type !== 'ORGANIZATION_REPRESENTATIVE') return fail(400, 'Choose individual or organization to continue.');
+    return ok(demoTokens(account.email, type));
+  }
+
   if (path === '/users/me' && method === 'GET') return ok(me(account));
   if (path === '/users/me' && method === 'PATCH') {
-    for (const key of ['displayName', 'location'] as const) if (typeof input[key] === 'string') account.profile[key] = input[key] as string;
+    for (const key of ['displayName', 'location', ...PERSONAL] as const) if (typeof input[key] === 'string') account.profile[key] = (input[key] as string) || null;
+    // Like the API: the display name follows the name parts, and where someone lives follows their state of residence.
+    if (typeof input.displayName !== 'string' && PERSONAL.slice(0, 3).some((key) => typeof input[key] === 'string')) {
+      account.profile.displayName = [account.profile.firstName, account.profile.otherNames, account.profile.surname].filter(Boolean).join(' ') || account.profile.displayName;
+    }
+    if (typeof input.location !== 'string' && typeof input.stateOfResidence === 'string' && input.stateOfResidence) account.profile.location = input.stateOfResidence;
     for (const key of ['primaryGoal', 'persona', 'targetOccupation'] as const) if (typeof input[key] === 'string') account.onboarding[key] = input[key] as string;
     if (typeof input.onboardingStep === 'string') account.onboarding.step = input.onboardingStep;
     return ok(me(account));

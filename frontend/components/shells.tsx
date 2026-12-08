@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { signOut } from '../app/auth/actions';
+import { SignOutForm } from './sign-out';
 import { Brand, Icon } from './ui';
 
 type Panel = 'talent' | 'organization' | 'security';
@@ -73,9 +73,7 @@ export function AppShell({ email, children, wide = false }: { email: string; chi
         <div className="ui-account">
           <span className="ui-avatar" aria-hidden="true">{email.charAt(0).toUpperCase()}</span>
           <span className="ui-account-email">{email}</span>
-          <form action={signOut}>
-            <button type="submit" className="ui-link-button">Sign out</button>
-          </form>
+          <SignOutForm />
         </div>
       </div>
       <main id="content" className={`ui-app-body${wide ? ' is-wide' : ''}`}>{children}</main>
@@ -131,7 +129,7 @@ export function TalentShell({ email, name, initials, current = '/talent', childr
             <span className="tw-avatar" aria-hidden="true">{initials}</span>
             <span className="tw-me-text"><strong>{name ?? 'Your account'}</strong><span>{email}</span></span>
           </div>
-          <form action={signOut}><button type="submit" className="ui-link-button">Sign out</button></form>
+          <SignOutForm />
         </div>
       </aside>
       <main id="content" className="tw-main">{children}</main>

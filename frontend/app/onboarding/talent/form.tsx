@@ -1,26 +1,17 @@
 'use client';
 
-import { useActionState, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useFormStatus } from 'react-dom';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert, Brand, Field, Icon, describedBy } from '../../../components/ui';
 import { GENDERS, LOCAL_KEYS, MARITAL_STATUSES, PROFILE_KEYS, validateProfile, type ProfileKey, type ProfileValues } from '../../../lib/profile';
 import { GOALS, PERSONAS, ROLE_SUGGESTIONS } from '../../../lib/talent';
-import type { FormState } from '../../auth/actions';
-import { completeProfile } from './actions';
+import { request } from '../../../lib/client';
+import { completeProfile } from './requests';
 
 const STORE = 'dsl.profile.v1';
-const empty: FormState = {};
-type State = { id: string; name: string };
+type State = { code: string; name: string; lgas: string[] };
 type Load = 'loading' | 'ready' | 'failed';
 
-async function getJson<T>(url: string): Promise<T> {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(String(response.status));
-  return response.json() as Promise<T>;
-}
-
-function Save({ label }: { label: string }) {
-  const { pending } = useFormStatus();
+function Save({ label, pending }: { label: string; pending: boolean }) {
   return <button type="submit" className="ui-button ui-button-primary" disabled={pending}>{pending ? 'Saving…' : label} <Icon name="arrow" size={16} /></button>;
 }
 
@@ -48,17 +39,16 @@ function Radios({ name, label, options, value, error, onPick }: {
 }
 
 /** Complete your profile in three short steps, so nobody faces every question at once. All
- *  answers are sent together by the last step. States come from GET /geo/states and the local
- *  governments of the chosen state from GET /geo/states/{id}/lgas. */
+ *  answers are sent together by the last step. States and their local governments come from
+ *  GET /api/v1/locations/states, the list the API checks the answers against. */
 export function ProfileForm({ initial, editing, exit }: { initial: ProfileValues; editing: boolean; exit: ReactNode }) {
-  const [state, action] = useActionState(completeProfile, empty);
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState('');
   const [values, setValues] = useState(initial);
   const [errors, setErrors] = useState<Partial<Record<ProfileKey, string>>>({});
   const [at, setAt] = useState(0);
   const [states, setStates] = useState<State[]>([]);
   const [statesLoad, setStatesLoad] = useState<Load>('loading');
-  const [lgas, setLgas] = useState<string[]>([]);
-  const [lgasLoad, setLgasLoad] = useState<Load>('ready');
   const [attempt, setAttempt] = useState(0);
   const form = useRef<HTMLFormElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -67,7 +57,7 @@ export function ProfileForm({ initial, editing, exit }: { initial: ProfileValues
   const last = at === STEPS.length - 1;
   const step = STEPS[at];
 
-  // Details the API cannot store yet are kept in this browser, so the form refills on a return visit.
+  // A draft left in this browser by an unfinished visit refills whatever the API does not hold yet.
   useEffect(() => {
     try {
       const saved = JSON.parse(window.localStorage.getItem(STORE) ?? 'null') as Partial<ProfileValues> | null;
@@ -78,18 +68,15 @@ export function ProfileForm({ initial, editing, exit }: { initial: ProfileValues
   useEffect(() => {
     let live = true;
     setStatesLoad('loading');
-    getJson<{ states: State[] }>('/geo/states').then((d) => { if (live) { setStates(d.states); setStatesLoad('ready'); } }).catch(() => { if (live) setStatesLoad('failed'); });
+    void request<{ states: State[] }>('/locations/states', { method: 'GET' }).then((result) => {
+      if (!live) return;
+      if (result.ok && Array.isArray(result.data?.states)) { setStates(result.data.states); setStatesLoad('ready'); } else setStatesLoad('failed');
+    });
     return () => { live = false; };
   }, [attempt]);
 
-  const originId = states.find((s) => s.name === values.stateOfOrigin)?.id;
-  useEffect(() => {
-    if (!originId) { setLgas([]); setLgasLoad('ready'); return; }
-    let live = true;
-    setLgasLoad('loading');
-    getJson<{ lgas: string[] }>(`/geo/states/${originId}/lgas`).then((d) => { if (live) { setLgas(d.lgas); setLgasLoad('ready'); } }).catch(() => { if (live) setLgasLoad('failed'); });
-    return () => { live = false; };
-  }, [originId, attempt]);
+  const lgas = states.find((s) => s.name === values.stateOfOrigin)?.lgas ?? [];
+  const check = () => validateProfile(values, new Date(), statesLoad === 'ready' ? lgas : undefined);
 
   const stepOf = (key: ProfileKey) => STEPS.findIndex((s) => s.keys.includes(key));
   /** Shows problems and opens the step holding the first one. True when there is nothing to fix. */
@@ -103,9 +90,6 @@ export function ProfileForm({ initial, editing, exit }: { initial: ProfileValues
     return false;
   };
 
-  // Problems found by the server are shown the same way as the ones found here.
-  useEffect(() => { if (state.fields) report(state.fields, PROFILE_KEYS); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [state]);
-
   // Moving between steps puts focus on the field to fix, or on the new step's heading.
   useEffect(() => {
     if (!moved.current) return;
@@ -117,7 +101,7 @@ export function ProfileForm({ initial, editing, exit }: { initial: ProfileValues
 
   const remember = () => { try { window.localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(LOCAL_KEYS.map((k) => [k, values[k]])))); } catch { /* still saves the rest */ } };
   const go = (to: number) => { moved.current = true; setErrors({}); setAt(to); };
-  const next = () => { remember(); if (report(validateProfile(values), step.keys)) go(at + 1); };
+  const next = () => { remember(); if (report(check(), step.keys)) go(at + 1); };
 
   const set = (key: ProfileKey, value: string) => {
     setValues((v) => ({ ...v, [key]: value, ...(key === 'stateOfOrigin' ? { lgaOfOrigin: '' } : {}) }));
@@ -151,10 +135,17 @@ export function ProfileForm({ initial, editing, exit }: { initial: ProfileValues
       </aside>
 
       <main id="content" className="pf-main">
-        <form ref={form} action={action} className="pf-form" noValidate onSubmit={(e) => {
-          if (!last) { e.preventDefault(); next(); return; }
+        <form method="post" ref={form} className="pf-form" noValidate onSubmit={async (e) => {
+          e.preventDefault();
+          if (!last) { next(); return; }
           remember();
-          if (!report(validateProfile(values), PROFILE_KEYS)) e.preventDefault();
+          if (pending || !report(check(), PROFILE_KEYS)) return;
+          setPending(true);
+          setFailure('');
+          // Stays busy on success: the dashboard is already loading.
+          const problem = await completeProfile(values).catch(() => 'Something went wrong on our side. Please try again.');
+          if (problem) { setFailure(problem); setPending(false); }
+          else try { window.localStorage.removeItem(STORE); } catch { /* the draft is harmless */ }
         }}>
           <div className="pf-progress" role="progressbar" aria-label="Profile progress" aria-valuemin={1} aria-valuemax={STEPS.length} aria-valuenow={at + 1} aria-valuetext={`Step ${at + 1} of ${STEPS.length}: ${step.short}`}>
             {STEPS.map((s, i) => <i key={s.short} className={i <= at ? 'is-on' : undefined} />)}
@@ -164,9 +155,9 @@ export function ProfileForm({ initial, editing, exit }: { initial: ProfileValues
             <h1 ref={title} tabIndex={-1}>{step.title}</h1>
             <p className="pf-lede">{step.lede}</p>
           </div>
-          {state.error ? <Alert>{state.error}</Alert> : null}
-          {statesLoad === 'failed' || lgasLoad === 'failed' ? (
-            <Alert>We couldn’t load the list of {statesLoad === 'failed' ? 'states' : 'local governments'}. <button type="button" className="pf-retry" onClick={() => setAttempt((n) => n + 1)}>Try again</button></Alert>
+          {failure ? <Alert>{failure}</Alert> : null}
+          {statesLoad === 'failed' ? (
+            <Alert>We couldn’t load the list of states. <button type="button" className="pf-retry" onClick={() => setAttempt((n) => n + 1)}>Try again</button></Alert>
           ) : null}
 
           <div className="pf-step" hidden={at !== 0}>
@@ -200,12 +191,12 @@ export function ProfileForm({ initial, editing, exit }: { initial: ProfileValues
               <Field id="pf-stateOfOrigin" label="State of origin" error={err('stateOfOrigin')}>
                 <select className="ui-input ui-select" {...text('stateOfOrigin', err('stateOfOrigin'))} onChange={(e) => set('stateOfOrigin', e.target.value)} disabled={statesLoad !== 'ready'} required>
                   <option value="">{statesLoad === 'loading' ? 'Loading states…' : 'Select a state'}</option>
-                  {states.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
+                  {states.map((s) => <option key={s.code} value={s.name}>{s.name}</option>)}
                 </select>
               </Field>
               <Field id="pf-lgaOfOrigin" label="Local government of origin" error={err('lgaOfOrigin')}>
-                <select className="ui-input ui-select" {...text('lgaOfOrigin', err('lgaOfOrigin'))} onChange={(e) => set('lgaOfOrigin', e.target.value)} disabled={!values.stateOfOrigin || lgasLoad !== 'ready'} required>
-                  <option value="">{lgasLoad === 'loading' ? 'Loading local governments…' : values.stateOfOrigin ? 'Select a local government' : 'Choose a state first'}</option>
+                <select className="ui-input ui-select" {...text('lgaOfOrigin', err('lgaOfOrigin'))} onChange={(e) => set('lgaOfOrigin', e.target.value)} disabled={!values.stateOfOrigin || statesLoad !== 'ready'} required>
+                  <option value="">{statesLoad === 'loading' ? 'Loading local governments…' : values.stateOfOrigin ? 'Select a local government' : 'Choose a state first'}</option>
                   {lgas.map((l) => <option key={l} value={l}>{l}</option>)}
                 </select>
               </Field>
@@ -214,7 +205,7 @@ export function ProfileForm({ initial, editing, exit }: { initial: ProfileValues
               <Field id="pf-stateOfResidence" label="State of residence" error={err('stateOfResidence')}>
                 <select className="ui-input ui-select" {...text('stateOfResidence', err('stateOfResidence'))} onChange={(e) => set('stateOfResidence', e.target.value)} disabled={statesLoad !== 'ready'} required>
                   <option value="">{statesLoad === 'loading' ? 'Loading states…' : 'Select a state'}</option>
-                  {states.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
+                  {states.map((s) => <option key={s.code} value={s.name}>{s.name}</option>)}
                 </select>
               </Field>
             </div>
@@ -251,7 +242,7 @@ export function ProfileForm({ initial, editing, exit }: { initial: ProfileValues
 
           <div className="pf-actions">
             {at > 0 ? <button type="button" className="ui-button ui-button-ghost" onClick={() => go(at - 1)}>Back</button> : null}
-            {last ? <Save label={editing ? 'Save profile' : 'Open my dashboard'} />
+            {last ? <Save label={editing ? 'Save profile' : 'Open my dashboard'} pending={pending} />
               : <button type="submit" className="ui-button ui-button-primary">Continue <Icon name="arrow" size={16} /></button>}
           </div>
         </form>

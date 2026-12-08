@@ -65,10 +65,9 @@ New fields:
 
 | Method | Path | Status | Response |
 | --- | --- | --- | --- |
-| GET | `/geo/states` | Built in the frontend (Next.js route, not under `/api`) | `{ states: [{ id: "akwa-ibom", name: "Akwa Ibom" }] }` |
-| GET | `/geo/states/:id/lgas` | Built in the frontend | `{ state: "Akwa Ibom", lgas: ["Abak", ...] }`, 404 for an unknown state |
+| GET | `/api/v1/locations/states` | Live in the backend; used by the profile form since 2026-12-08 | `{ total, states: [{ code, name, lgaCount, lgas: [...] }] }` |
 
-No backend work is required for the dropdowns. The backend does need the same list (`frontend/lib/nigeria.ts`, 37 states, 774 LGAs) to validate `stateOfOrigin`, `lgaOfOrigin` and `stateOfResidence`. If the backend takes ownership of the list, the frontend routes can be dropped and pointed at the API.
+The frontend `/geo/states` routes were removed on 2026-12-08. The form reads the backend list, which is also the list the API validates `stateOfOrigin`, `lgaOfOrigin` and `stateOfResidence` against. `frontend/lib/nigeria.ts` remains only as the local demo's copy.
 
 ## 3. Needed: credentials and verification (`/talent/credentials`)
 

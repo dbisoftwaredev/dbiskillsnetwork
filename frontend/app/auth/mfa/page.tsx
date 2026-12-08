@@ -18,7 +18,7 @@ export default async function MfaPage({ searchParams }: { searchParams: Promise<
           <Heading title="Check your" accent="email.">
             We sent a 6-digit code to {challenge.email ? <strong>{challenge.email}</strong> : 'your email'}.
           </Heading>
-          <MfaForm next={next} secondsLeft={challenge.secondsLeft} />
+          <MfaForm next={next} secondsLeft={challenge.secondsLeft} challengeToken={challenge.token} />
         </>
       ) : (
         <SentState icon="lock" title="This sign-in has expired"
