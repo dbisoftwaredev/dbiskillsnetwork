@@ -1,9 +1,9 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, Req, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiForbiddenResponse, ApiNotFoundResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { PlatformAdminGuard } from '../verification/platform-admin.guard';
-import { CreateProgramDto, EnrollCourseDto } from './programs.dto';
+import { AdminRequest, IsolatedAdminGuard } from '../platform-admin/platform-admin.module';
+import { CreateProgramDto, EnrollCourseDto, InitialCohortDto } from './programs.dto';
 import { ProgramsService } from './programs.service';
 
 @Controller('programs')
@@ -30,17 +30,28 @@ export class ProgramsController {
 }
 
 @Controller('admin/programs')
-@UseGuards(JwtAuthGuard, PlatformAdminGuard)
+@UseGuards(IsolatedAdminGuard)
 @ApiTags('DBI Admin')
 @ApiBearerAuth()
 @ApiForbiddenResponse({ description: 'DBI admin role with MFA enabled is required' })
 export class AdminProgramsController {
   constructor(private readonly programs: ProgramsService) {}
 
+  @Get()
+  @Header('Cache-Control', 'private, no-store')
+  async list() { return (await this.programs.listPrograms({}, true)).programs; }
+
+  @Post(':id/cohorts')
+  @Header('Cache-Control', 'private, no-store')
+  schedule(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: InitialCohortDto) {
+    return this.programs.createCohort(request.admin.id, id, body);
+  }
+
   @Post()
+  @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Create a course/program across multiple categories with optional initial cohort (DBI Admin)' })
-  create(@CurrentUser() user: AuthenticatedUser, @Body() body: CreateProgramDto) {
-    return this.programs.createProgram(user.sub, body);
+  create(@Req() request: AdminRequest, @Body() body: CreateProgramDto) {
+    return this.programs.createProgram(request.admin.id, body);
   }
 }
 

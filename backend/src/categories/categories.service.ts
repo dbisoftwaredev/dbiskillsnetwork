@@ -49,58 +49,41 @@ export class CategoriesService {
     return { total: filtered.length, categories: filtered };
   }
 
-  async create(adminUserId: string, input: CreateCategoryDto) {
+  async create(adminId: string, input: CreateCategoryDto) {
     await this.ensureSeeded();
     const slug = toSlug(input.name);
-    const [existing] = await this.database.db.select({ id: categories.id }).from(categories).where(eq(categories.slug, slug)).limit(1);
-    if (existing) throw new ConflictException(`Category "${input.name}" already exists`);
-
-    const [created] = await this.database.db
-      .insert(categories)
-      .values({
-        slug,
-        name: input.name.trim(),
-        sector: input.sector,
-        description: input.description.trim(),
-        createdByUserId: adminUserId,
-      })
-      .returning();
-
-    await this.audit.record({
-      actorUserId: adminUserId,
-      action: 'CATEGORY_CREATED',
-      targetType: 'CATEGORY',
-      targetId: created.id,
-      metadata: { slug: created.slug, sector: created.sector },
+    return this.database.db.transaction(async (tx) => {
+      const [created] = await tx.insert(categories).values({
+        slug, name: input.name.trim(), sector: input.sector, description: input.description.trim(),
+        createdByAdminId: adminId,
+      }).onConflictDoNothing({ target: categories.slug }).returning();
+      if (!created) throw new ConflictException('A category with this name already exists');
+      await this.audit.record({
+        actorAdminId: adminId, action: 'CATEGORY_CREATED', targetType: 'CATEGORY', targetId: created.id,
+        metadata: { slug: created.slug, sector: created.sector },
+      }, tx);
+      return created;
     });
-
-    return created;
   }
 
-  async update(adminUserId: string, categoryId: string, input: UpdateCategoryDto) {
+  async update(adminId: string, categoryId: string, input: UpdateCategoryDto) {
     await this.ensureSeeded();
-    const [existing] = await this.database.db.select().from(categories).where(eq(categories.id, categoryId)).limit(1);
-    if (!existing) throw new NotFoundException('Category not found');
-
-    const [updated] = await this.database.db
-      .update(categories)
-      .set({
+    return this.database.db.transaction(async (tx) => {
+      const [existing] = await tx.select().from(categories).where(eq(categories.id, categoryId)).for('update');
+      if (!existing) throw new NotFoundException('Category not found');
+      const fields = {
         ...(input.name !== undefined && { name: input.name.trim() }),
         ...(input.sector !== undefined && { sector: input.sector }),
         ...(input.description !== undefined && { description: input.description.trim() }),
         ...(input.isActive !== undefined && { isActive: input.isActive }),
-      })
-      .where(eq(categories.id, categoryId))
-      .returning();
-
-    await this.audit.record({
-      actorUserId: adminUserId,
-      action: 'CATEGORY_UPDATED',
-      targetType: 'CATEGORY',
-      targetId: categoryId,
-      metadata: { ...input },
+      };
+      if (!Object.keys(fields).length) return existing;
+      const [updated] = await tx.update(categories).set(fields).where(eq(categories.id, categoryId)).returning();
+      await this.audit.record({
+        actorAdminId: adminId, action: 'CATEGORY_UPDATED', targetType: 'CATEGORY', targetId: categoryId,
+        metadata: { ...fields },
+      }, tx);
+      return updated;
     });
-
-    return updated;
   }
 }

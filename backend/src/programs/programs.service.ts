@@ -12,7 +12,7 @@ import {
   programs,
   sponsorships,
 } from '../schema';
-import { CreateProgramDto, EnrollCourseDto } from './programs.dto';
+import { CreateProgramDto, EnrollCourseDto, InitialCohortDto } from './programs.dto';
 
 function toSlug(title: string): string {
   return title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 90);
@@ -117,10 +117,10 @@ export class ProgramsService {
     state?: string;
     lga?: string;
     status?: string;
-  }) {
+  }, includeInactive = false) {
     await this.ensureSeeded();
     const [programRows, linkRows, cohortRows] = await Promise.all([
-      this.database.db.select().from(programs).where(eq(programs.isActive, true)).orderBy(asc(programs.title)),
+      this.database.db.select().from(programs).where(includeInactive ? undefined : eq(programs.isActive, true)).orderBy(asc(programs.title)),
       this.database.db
         .select({
           programId: programCategories.programId,
@@ -170,16 +170,17 @@ export class ProgramsService {
     return { total: results.length, programs: results };
   }
 
-  async createProgram(adminUserId: string, input: CreateProgramDto) {
+  async createProgram(adminId: string, input: CreateProgramDto) {
     await this.ensureSeeded();
     const validCats = await this.database.db
       .select({ id: categories.id })
       .from(categories)
-      .where(inArray(categories.id, input.categoryIds));
+      .where(and(inArray(categories.id, input.categoryIds), eq(categories.isActive, true)));
     if (validCats.length !== input.categoryIds.length) {
       throw new BadRequestException('One or more categoryIds do not exist');
     }
 
+    if (input.initialCohort) this.validateCohortDates(input.initialCohort);
     let cohortLocation: { state: string; lga: string } | null = null;
     if (input.initialCohort) {
       const checked = validateNigerianStateAndLga(input.initialCohort.state, input.initialCohort.lga);
@@ -198,7 +199,7 @@ export class ProgramsService {
           title: input.title.trim(),
           description: input.description.trim(),
           level: input.level ?? 'FOUNDATION',
-          createdByUserId: adminUserId,
+          createdByAdminId: adminId,
         })
         .returning();
 
@@ -221,7 +222,7 @@ export class ProgramsService {
       }
 
       await this.audit.record({
-        actorUserId: adminUserId,
+        actorAdminId: adminId,
         action: 'PROGRAM_CREATED',
         targetType: 'PROGRAM',
         targetId: created.id,
@@ -229,6 +230,30 @@ export class ProgramsService {
       }, tx);
 
       return created;
+    });
+  }
+
+  private validateCohortDates(input: InitialCohortDto) {
+    if (input.endDate && input.endDate < input.startDate) {
+      throw new BadRequestException('Cohort end date must be on or after its start date');
+    }
+  }
+
+  async createCohort(adminId: string, programId: string, input: InitialCohortDto) {
+    this.validateCohortDates(input);
+    const location = validateNigerianStateAndLga(input.state, input.lga);
+    if (location.error || !location.state || !location.lga) {
+      throw new BadRequestException(location.error ?? 'Valid Nigerian state and LGA are required');
+    }
+    const { state, lga } = location;
+    return this.database.db.transaction(async (tx) => {
+      const [program] = await tx.select({ id: programs.id }).from(programs).where(eq(programs.id, programId)).for('update');
+      if (!program) throw new NotFoundException('Program not found');
+      const [cohort] = await tx.insert(programCohorts).values({
+        ...input, programId, state, lga, title: input.title.trim(),
+      }).returning();
+      await this.audit.record({ actorAdminId: adminId, action: 'COHORT_CREATED', targetType: 'PROGRAM_COHORT', targetId: cohort.id }, tx);
+      return cohort;
     });
   }
 

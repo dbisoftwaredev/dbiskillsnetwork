@@ -405,7 +405,7 @@ export class PassportService {
     return { deleted: true, id: credentialId };
   }
 
-  listPendingRplVerifications() {
+  listPendingRplVerifications(offset = 0, limit = 100) {
     return this.database.db
       .select({
         credentialId: credentialWalletItems.id,
@@ -416,7 +416,6 @@ export class PassportService {
         issuer: credentialWalletItems.issuer,
         documentName: credentialWalletItems.documentName,
         documentSha256: credentialWalletItems.documentSha256,
-        objectKey: credentialWalletItems.objectKey,
         issueDate: credentialWalletItems.issueDate,
         expiryDate: credentialWalletItems.expiryDate,
         mappedSkillIds: credentialWalletItems.mappedSkillIds,
@@ -426,10 +425,18 @@ export class PassportService {
       .from(credentialWalletItems)
       .innerJoin(users, eq(credentialWalletItems.userId, users.id))
       .where(eq(credentialWalletItems.rplStatus, 'PENDING'))
-      .orderBy(asc(credentialWalletItems.createdAt));
+      .orderBy(asc(credentialWalletItems.createdAt), credentialWalletItems.id).limit(limit).offset(offset);
   }
 
-  async decideRplVerification(credentialId: string, adminUserId: string, input: DecideRplDto) {
+  async getReviewEvidence(credentialId: string, adminId: string) {
+    const [item] = await this.database.db.select({ userId: credentialWalletItems.userId, objectKey: credentialWalletItems.objectKey })
+      .from(credentialWalletItems).where(and(eq(credentialWalletItems.id, credentialId), eq(credentialWalletItems.rplStatus, 'PENDING')));
+    if (!item?.objectKey?.startsWith('rpl-credential/' + item.userId + '/')) throw new NotFoundException('Review evidence not found');
+    await this.audit.record({ actorAdminId: adminId, action: 'RPL_EVIDENCE_VIEWED', targetType: 'CREDENTIAL_WALLET_ITEM', targetId: credentialId });
+    return { userId: item.userId, objectKey: item.objectKey };
+  }
+
+  async decideRplVerification(credentialId: string, adminId: string, input: DecideRplDto) {
     const error = validateRplDecision(input.decision, input.reason);
     if (error) throw new BadRequestException(error);
 
@@ -448,7 +455,7 @@ export class PassportService {
         .update(credentialWalletItems)
         .set({
           rplStatus: status,
-          decidedByUserId: adminUserId,
+          decidedByAdminId: adminId,
           decisionReason: input.reason?.trim() || null,
           decidedAt: now,
           updatedAt: now,
@@ -486,7 +493,7 @@ export class PassportService {
       }
 
       await this.audit.record({
-        actorUserId: adminUserId,
+        actorAdminId: adminId,
         action: input.decision === 'APPROVE' ? 'RPL_VERIFICATION_APPROVED' : 'RPL_VERIFICATION_REJECTED',
         targetType: 'CREDENTIAL_WALLET_ITEM',
         targetId: credentialId,
