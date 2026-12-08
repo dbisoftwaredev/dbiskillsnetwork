@@ -8,7 +8,7 @@ Use Node.js 22 or newer. On Windows PowerShell, use `npm.cmd` if script policy b
 
 1. Install dependencies from this directory: `npm.cmd install`.
 2. Start PostgreSQL using your existing installation or Docker Desktop. Create a database and a dedicated application user. This scaffold does not create or modify database tables.
-3. Copy `backend/.env.example` to `backend/.env` and set `DATABASE_URL`, `AUTH_ACCESS_TOKEN_SECRET` (at least 32 bytes), and Brevo sender credentials.
+3. Copy `backend/.env.example` to `backend/.env` and set `DATABASE_URL`, `AUTH_ACCESS_TOKEN_SECRET` (at least 32 bytes), and SMTP settings or Brevo sender credentials. SMTP is the primary transport when enabled. Brevo can also serve as a fallback. See the email settings in `backend/.env.example`.
 4. Generate the current schema migration if needed: `npm.cmd run db:generate -w backend`.
 5. Apply migrations: `npm.cmd run db:migrate -w backend`.
 6. Check the database: `npm.cmd run db:check`.

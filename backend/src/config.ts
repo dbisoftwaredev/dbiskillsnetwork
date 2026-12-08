@@ -20,6 +20,24 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env) {
   if (brevoFromEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(brevoFromEmail)) {
     throw new Error('BREVO_FROM_EMAIL must be a valid email address');
   }
+  const smtpEnabled = env.SMTP_ENABLED?.trim().toLowerCase() === 'true';
+  const smtpHost = env.SMTP_HOST?.trim();
+  const smtpPort = Number(env.SMTP_PORT?.trim());
+  const smtpUser = env.SMTP_USER?.trim();
+  const smtpPass = env.SMTP_PASS;
+  const smtpSecurity = env.SMTP_SECURE?.trim().toLowerCase();
+  const smtpFromEmail = env.SMTP_FROM_EMAIL?.trim();
+  const smtp = smtpEnabled && smtpHost && Number.isInteger(smtpPort) && smtpPort > 0 && smtpPort <= 65535
+    && smtpUser && smtpPass?.trim() && smtpFromEmail && /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(smtpFromEmail)
+    && ['ssl', 'tls', 'starttls', 'true', 'false'].includes(smtpSecurity ?? '')
+    ? {
+      host: smtpHost,
+      port: smtpPort,
+      secure: smtpSecurity === 'ssl' || smtpSecurity === 'true',
+      auth: { user: smtpUser, pass: smtpPass },
+      from: { address: smtpFromEmail, name: env.SMTP_FROM_NAME?.trim() || 'Digital Stem League' },
+    }
+    : undefined;
   const termsVersion = env.TERMS_VERSION?.trim() || 'v1';
   const privacyVersion = env.PRIVACY_VERSION?.trim() || 'v1';
   if (termsVersion.length > 32 || privacyVersion.length > 32) {
@@ -43,6 +61,8 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env) {
     databaseUrl,
     accessTokenSecret,
     googleClientId,
+    smtpEnabled,
+    smtp,
     brevoApiKey,
     brevoFromEmail,
     brevoFromName: env.BREVO_FROM_NAME?.trim() || 'Digital Stem League',
