@@ -8,16 +8,13 @@ export interface AdminUserOption {
   email: string;
   accountType: string;
   displayName?: string | null;
-  handle?: string | null;
   state?: string | null;
   lga?: string | null;
 }
 
-const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 export function UserAutocomplete({
   call,
-  label = 'Candidate (name, username, email, or user ID)',
+  label = 'Candidate (search by name, email, or state)',
   selected,
   onSelect,
 }: {
@@ -81,7 +78,6 @@ export function UserAutocomplete({
           <div>
             <strong>{selected.displayName || selected.email}</strong>
             <div className="pa-meta">
-              {selected.handle ? `@${selected.handle} · ` : ''}
               {selected.email}
               {loc ? ` · ${loc}` : ''}
             </div>
@@ -111,14 +107,13 @@ export function UserAutocomplete({
           aria-expanded={open}
           aria-controls={listId}
           aria-autocomplete="list"
-          placeholder="Search by name, @username, email, or user ID..."
+          placeholder="Type name, email, or state (min 2 chars)..."
           value={query}
           onFocus={() => results.length > 0 && setOpen(true)}
           onChange={(event) => {
             const next = event.target.value;
             setQuery(next);
-            const trimmed = next.trim();
-            onSelect(null, trimmed.includes('@') || uuidPattern.test(trimmed) ? trimmed : undefined);
+            onSelect(null, next.includes('@') ? next.trim() : undefined);
           }}
           onKeyDown={(event) => {
             if (!open || results.length === 0) return;
@@ -151,7 +146,6 @@ export function UserAutocomplete({
                 >
                   <strong>{item.displayName || item.email}</strong>
                   <span className="pa-meta">
-                    {item.handle ? `@${item.handle} · ` : ''}
                     {item.email}
                     {loc ? ` · ${loc}` : ''}
                   </span>
