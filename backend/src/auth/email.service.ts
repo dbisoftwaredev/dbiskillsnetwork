@@ -1,8 +1,11 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import nodemailer from 'nodemailer';
 import { readConfig } from '../config';
 
 @Injectable()
 export class AuthEmailService {
+  private readonly logger = new Logger(AuthEmailService.name);
+
   async sendVerificationEmail(to: string, token: string): Promise<void> {
     const config = readConfig();
     const verificationUrl = new URL('/auth/verify-email', config.appOrigin);
@@ -56,6 +59,44 @@ export class AuthEmailService {
 
   private async send(to: string, content: { subject: string; textContent: string; htmlContent: string }): Promise<void> {
     const config = readConfig();
+    if (config.smtp) {
+      const { from, ...connection } = config.smtp;
+      const transport = nodemailer.createTransport({
+        ...connection,
+        requireTLS: !connection.secure,
+        connectionTimeout: 5_000,
+        greetingTimeout: 5_000,
+        socketTimeout: 10_000,
+      });
+      try {
+        await transport.sendMail({
+          from,
+          to,
+          subject: content.subject,
+          text: content.textContent,
+          html: content.htmlContent,
+        });
+        return;
+      } catch (error) {
+        const { code, command, responseCode, syscall, timeoutType } = error as {
+          code?: string; command?: string; responseCode?: number; syscall?: string; timeoutType?: string;
+        };
+        const rejected = typeof responseCode === 'number' && responseCode >= 400 && responseCode < 600;
+        const beforeSubmission = code === 'EDNS' || code === 'EAUTH' || syscall === 'connect'
+          || ['CONNECT_TIMEOUT', 'GREETING_TIMEOUT', 'UPGRADE_TIMEOUT'].includes(timeoutType ?? '')
+          || ['EHLO', 'HELO', 'STARTTLS', 'MAIL FROM', 'RCPT TO'].includes(command ?? '');
+        const canFallback = (rejected || beforeSubmission) && config.brevoApiKey && config.brevoFromEmail;
+        this.logger.warn(canFallback ? 'SMTP delivery failed, trying Brevo' : 'SMTP delivery failed');
+        if (!canFallback) {
+          throw new ServiceUnavailableException('Email delivery is temporarily unavailable');
+        }
+      } finally {
+        transport.close();
+      }
+    } else if (config.smtpEnabled) {
+      this.logger.warn('SMTP is enabled but its configuration is incomplete or invalid');
+    }
+
     if (!config.brevoApiKey || !config.brevoFromEmail) {
       throw new ServiceUnavailableException('Email delivery is not configured');
     }
@@ -75,8 +116,8 @@ export class AuthEmailService {
         }),
         signal: AbortSignal.timeout(10_000),
       });
-    } catch (error) {
-      throw new ServiceUnavailableException('Email delivery is temporarily unavailable', { cause: error });
+    } catch {
+      throw new ServiceUnavailableException('Email delivery is temporarily unavailable');
     }
 
     if (!response.ok) {

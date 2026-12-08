@@ -58,7 +58,7 @@ export class AuthController {
   @ApiAcceptedResponse({ type: MessageResponseDto })
   @ApiBadRequestResponse({ description: 'Invalid input or required consent is missing', type: ErrorResponseDto })
   @ApiConflictResponse({ description: 'An account with this email already exists', type: ErrorResponseDto })
-  @ApiServiceUnavailableResponse({ description: 'Database or Brevo email delivery is unavailable', type: ErrorResponseDto })
+  @ApiServiceUnavailableResponse({ description: 'Database or email delivery is unavailable', type: ErrorResponseDto })
   async signUp(@Body() body: SignUpDto) {
     try {
       return await this.auth.signUp(body);
