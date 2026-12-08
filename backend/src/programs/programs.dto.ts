@@ -4,6 +4,8 @@ import {
   ArrayMinSize,
   IsArray,
   IsIn,
+  IsDateString,
+  Matches,
   IsInt,
   IsOptional,
   IsString,
@@ -29,14 +31,14 @@ export class InitialCohortDto {
   status?: 'UPCOMING' | 'ACTIVE' | 'COMPLETED';
 
   @ApiProperty({ example: '2027-01-15' })
-  @IsString()
-  @MaxLength(20)
+  @IsDateString({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
   startDate!: string;
 
   @ApiPropertyOptional({ example: '2027-02-28' })
   @IsOptional()
-  @IsString()
-  @MaxLength(20)
+  @IsDateString({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
   endDate?: string;
 
   @ApiProperty({ example: 'Delta' })

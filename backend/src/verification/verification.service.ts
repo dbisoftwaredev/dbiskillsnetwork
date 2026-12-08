@@ -41,7 +41,7 @@ export class VerificationService {
     });
   }
 
-  listPending() {
+  listPending(offset = 0, limit = 100) {
     return this.database.db.select({
       submissionId: organizationVerificationSubmissions.id,
       organizationId: organizations.id,
@@ -58,10 +58,10 @@ export class VerificationService {
       .innerJoin(organizations, eq(organizationVerificationSubmissions.organizationId, organizations.id))
       .leftJoin(users, eq(organizationVerificationSubmissions.submittedByUserId, users.id))
       .where(eq(organizationVerificationSubmissions.decision, 'PENDING'))
-      .orderBy(asc(organizationVerificationSubmissions.createdAt));
+      .orderBy(asc(organizationVerificationSubmissions.createdAt), organizationVerificationSubmissions.id).limit(limit).offset(offset);
   }
 
-  async decide(organizationId: string, adminUserId: string, input: DecideVerificationDto) {
+  async decide(organizationId: string, adminId: string, input: DecideVerificationDto) {
     const error = validateDecision(input.decision, input.reason);
     if (error) throw new BadRequestException(error);
 
@@ -69,15 +69,16 @@ export class VerificationService {
       const [pending] = await tx.select().from(organizationVerificationSubmissions)
         .where(and(
           eq(organizationVerificationSubmissions.organizationId, organizationId),
+          eq(organizationVerificationSubmissions.id, input.submissionId),
           eq(organizationVerificationSubmissions.decision, 'PENDING'),
         )).limit(1).for('update');
-      if (!pending) throw new NotFoundException('No pending verification for this organization');
+      if (!pending) throw new ConflictException('This submission is no longer pending');
 
       const now = new Date();
       const status = statusAfterDecision(input.decision);
       await tx.update(organizationVerificationSubmissions).set({
         decision: input.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED',
-        decidedByUserId: adminUserId,
+        decidedByAdminId: adminId,
         decisionReason: input.reason?.trim() || null,
         decidedAt: now,
       }).where(eq(organizationVerificationSubmissions.id, pending.id));
@@ -85,7 +86,7 @@ export class VerificationService {
         .set({ verificationStatus: status, updatedAt: now })
         .where(eq(organizations.id, organizationId));
       await this.audit.record({
-        actorUserId: adminUserId,
+        actorAdminId: adminId,
         action: input.decision === 'APPROVE' ? 'ORGANIZATION_VERIFICATION_APPROVED' : 'ORGANIZATION_VERIFICATION_REJECTED',
         targetType: 'ORGANIZATION',
         targetId: organizationId,

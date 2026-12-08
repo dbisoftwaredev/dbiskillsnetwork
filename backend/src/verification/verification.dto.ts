@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsIn, IsUUID, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { VerificationDecisionInput } from './verification.policy';
 
 export class SubmitVerificationDto {
@@ -21,6 +21,10 @@ export class SubmitVerificationDto {
 }
 
 export class DecideVerificationDto {
+  @ApiProperty()
+  @IsUUID()
+  submissionId!: string;
+
   @ApiProperty({ enum: ['APPROVE', 'REJECT'] })
   @IsIn(['APPROVE', 'REJECT'])
   decision!: VerificationDecisionInput;

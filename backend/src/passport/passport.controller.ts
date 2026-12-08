@@ -1,8 +1,11 @@
+import { AdminPageQuery } from '../platform-admin/admin-page.dto';
 import {
   Body,
   Controller,
   Delete,
   Get,
+  Header,
+  Req,
   HttpCode,
   HttpStatus,
   Param,
@@ -10,6 +13,7 @@ import {
   Patch,
   Post,
   Res,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -24,7 +28,8 @@ import {
 } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { PlatformAdminGuard } from '../verification/platform-admin.guard';
+import { AdminRequest, IsolatedAdminGuard } from '../platform-admin/platform-admin.module';
+import { StorageService } from '../storage/storage.service';
 import { OptionalJwtAuthGuard } from './optional-jwt-auth.guard';
 import {
   AddPassportSkillDto,
@@ -141,28 +146,37 @@ export class PassportController {
 }
 
 @Controller('admin/passport')
-@UseGuards(JwtAuthGuard, PlatformAdminGuard)
+@UseGuards(IsolatedAdminGuard)
 @ApiTags('DBI Admin')
 @ApiBearerAuth()
 @ApiForbiddenResponse({ description: 'DBI admin role with MFA enabled is required' })
 export class AdminRplController {
-  constructor(private readonly passport: PassportService) {}
+  constructor(private readonly passport: PassportService, private readonly storage: StorageService) {}
 
   @Get('rpl-verifications')
+  @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'List pending Recognition of Prior Learning (RPL) certification verification requests' })
-  listPending() {
-    return this.passport.listPendingRplVerifications();
+  listPending(@Query() page: AdminPageQuery) {
+    return this.passport.listPendingRplVerifications(page.offset, page.limit);
+  }
+
+  @Get('rpl-verifications/:credentialId/evidence')
+  @Header('Cache-Control', 'private, no-store')
+  async evidence(@Req() request: AdminRequest, @Param('credentialId', ParseUUIDPipe) id: string) {
+    const item = await this.passport.getReviewEvidence(id, request.admin.id);
+    return this.storage.signedDownload(item.userId, item.objectKey);
   }
 
   @Patch('rpl-verifications/:credentialId/decide')
+  @Header('Cache-Control', 'private, no-store')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Approve or reject an RPL certification request (approval marks mapped skills VERIFIED via RPL)' })
   @ApiBadRequestResponse({ description: 'Reason missing for rejection' })
   decide(
-    @CurrentUser() user: AuthenticatedUser,
+    @Req() request: AdminRequest,
     @Param('credentialId', ParseUUIDPipe) credentialId: string,
     @Body() body: DecideRplDto,
   ) {
-    return this.passport.decideRplVerification(credentialId, user.sub, body);
+    return this.passport.decideRplVerification(credentialId, request.admin.id, body);
   }
 }

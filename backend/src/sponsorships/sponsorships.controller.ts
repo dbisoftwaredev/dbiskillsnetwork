@@ -1,8 +1,11 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common';
+import { IsIn, IsOptional } from 'class-validator';
+import { ApiPropertyOptional } from '@nestjs/swagger';
+import { AdminPageQuery } from '../platform-admin/admin-page.dto';
+import { Body, Controller, Get, Header, Req, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiForbiddenResponse, ApiNotFoundResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { PlatformAdminGuard } from '../verification/platform-admin.guard';
+import { AdminRequest, IsolatedAdminGuard } from '../platform-admin/platform-admin.module';
 import {
   AddSponsoredCandidateDto,
   ConfirmSponsorshipPaymentDto,
@@ -88,22 +91,65 @@ export class SponsorshipsController {
   }
 }
 
+class SponsorshipListQuery extends AdminPageQuery {
+  @ApiPropertyOptional({ enum: ['PLEDGED', 'CONFIRMED_BY_DBI', 'ACTIVE', 'COMPLETED'] })
+  @IsOptional()
+  @IsIn(['PLEDGED', 'CONFIRMED_BY_DBI', 'ACTIVE', 'COMPLETED'])
+  status?: string;
+}
+
 @Controller('admin/sponsorships')
-@UseGuards(JwtAuthGuard, PlatformAdminGuard)
+@UseGuards(IsolatedAdminGuard)
 @ApiTags('DBI Admin')
 @ApiBearerAuth()
 @ApiForbiddenResponse({ description: 'DBI admin role with MFA enabled is required' })
 export class AdminSponsorshipsController {
   constructor(private readonly sponsorships: SponsorshipService) {}
 
+  @Get()
+  @Header('Cache-Control', 'private, no-store')
+  list(@Query() page: SponsorshipListQuery) { return this.sponsorships.listForAdmin(page.status, page.offset, page.limit); }
+
+  @Get([':id', ':id/impact-report'])
+  @Header('Cache-Control', 'private, no-store')
+  impact(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.sponsorships.getImpactReport({ adminId: request.admin.id }, id);
+  }
+
+  @Get(':id/candidates')
+  @Header('Cache-Control', 'private, no-store')
+  candidates(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.sponsorships.listCandidates({ adminId: request.admin.id }, id);
+  }
+
+  @Post(':id/candidates')
+  @Header('Cache-Control', 'private, no-store')
+  nominate(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: AddSponsoredCandidateDto) {
+    return this.sponsorships.addCandidate({ adminId: request.admin.id }, id, body);
+  }
+
+  @Patch(':id/candidates/:enrollmentId')
+  @Header('Cache-Control', 'private, no-store')
+  updateCandidate(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string, @Body() body: UpdateSponsoredCandidateDto) {
+    return this.sponsorships.updateCandidate({ adminId: request.admin.id }, id, enrollmentId, body);
+  }
+
+  @Patch(':id/visibility')
+  @Header('Cache-Control', 'private, no-store')
+  visibility(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: UpdateSponsorVisibilityDto) {
+    return this.sponsorships.updateVisibility({ adminId: request.admin.id }, id, body);
+  }
+
   @Patch(':id/confirm-payment')
+  @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Confirm DBI payment receipt and activate sponsorship (DBI Admin)' })
   confirmPayment(
-    @CurrentUser() user: AuthenticatedUser,
+    @Req() request: AdminRequest,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: ConfirmSponsorshipPaymentDto,
   ) {
-    return this.sponsorships.confirmPayment(user.sub, id, body);
+    return this.sponsorships.confirmPayment(request.admin.id, id, body);
   }
 }
 

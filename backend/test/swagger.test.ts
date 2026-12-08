@@ -50,8 +50,33 @@ test('Swagger serves the versioned API contract outside production and base rout
     assert.ok(document.paths['/api/v1/auth/google']?.post);
     assert.ok(document.paths['/api/v1/auth/google/challenge']?.post);
 
+    for (const path of ['signin', 'mfa/challenge', 'refresh', 'signout', 'setup', 'password-reset/request', 'password-reset/confirm']) {
+      assert.ok(document.paths['/api/v1/admin/auth/' + path]?.post);
+    }
+    const rejected = await fetch(new URL('/api/v1/admin/admins', baseUrl));
+    assert.equal(rejected.status, 401);
+
     // Every authenticated endpoint must declare bearer security in OpenAPI
     const protectedOps: Array<[string, string]> = [
+      ['/api/v1/admin/auth/me', 'get'],
+      ['/api/v1/admin/overview', 'get'],
+      ['/api/v1/admin/audit-logs', 'get'],
+      ['/api/v1/admin/categories', 'get'],
+      ['/api/v1/admin/programs', 'get'],
+      ['/api/v1/admin/programs/{id}/cohorts', 'post'],
+      ['/api/v1/admin/passport/rpl-verifications/{credentialId}/evidence', 'get'],
+      ['/api/v1/admin/opportunities', 'get'],
+      ['/api/v1/admin/opportunities', 'post'],
+      ['/api/v1/admin/opportunities/{id}/applicants', 'get'],
+      ['/api/v1/admin/sponsorships', 'get'],
+      ['/api/v1/admin/sponsorships/{id}/candidates', 'post'],
+      ['/api/v1/admin/sponsorships/{id}/visibility', 'patch'],
+      ['/api/v1/admin/admins', 'get'],
+      ['/api/v1/admin/admins', 'post'],
+      ['/api/v1/admin/admins/{id}', 'patch'],
+      ['/api/v1/admin/admins/{id}/password-reset', 'post'],
+      ['/api/v1/admin/users', 'get'],
+      ['/api/v1/admin/users/{id}/password-reset', 'post'],
       ['/api/v1/auth/mfa/setup', 'post'],
       ['/api/v1/auth/mfa/verify', 'post'],
       ['/api/v1/users/me', 'get'],

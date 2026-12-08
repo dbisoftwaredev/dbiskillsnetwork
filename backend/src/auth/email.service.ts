@@ -54,6 +54,17 @@ export class AuthEmailService {
     });
   }
 
+  async sendPlatformAdminLink(to: string, token: string, page: 'setup' | 'reset-password'): Promise<void> {
+    const url = new URL('/platform-admin/' + page, readConfig().appOrigin);
+    url.hash = new URLSearchParams({ token }).toString();
+    const title = page === 'setup' ? 'Set up your DBI platform admin account' : 'Reset your DBI platform admin password';
+    await this.send(to, {
+      subject: title,
+      textContent: title + ': ' + url.toString(),
+      htmlContent: '<p><a href="' + url.toString() + '">' + title + '</a></p><p>This link expires in one hour.</p>',
+    });
+  }
+
   private async send(to: string, content: { subject: string; textContent: string; htmlContent: string }): Promise<void> {
     const config = readConfig();
     if (!config.brevoApiKey || !config.brevoFromEmail) {
