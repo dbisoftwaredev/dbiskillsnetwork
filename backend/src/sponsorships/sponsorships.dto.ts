@@ -3,6 +3,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsEmail,
   IsEnum,
   IsInt,
   IsOptional,
@@ -103,9 +104,15 @@ export class AddSponsoredCandidateDto {
   @IsUUID()
   cohortId!: string;
 
-  @ApiProperty({ description: 'Talent user UUID to nominate/enroll' })
+  @ApiPropertyOptional({ description: 'Talent user UUID to nominate/enroll (provide userId or email)' })
+  @IsOptional()
   @IsUUID()
-  userId!: string;
+  userId?: string;
+
+  @ApiPropertyOptional({ description: 'Talent email to nominate/enroll (alternative to userId)' })
+  @IsOptional()
+  @IsEmail()
+  email?: string;
 
   @ApiPropertyOptional({ example: '18-24' })
   @IsOptional()

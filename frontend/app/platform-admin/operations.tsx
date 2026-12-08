@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { UserAutocomplete, type AdminUserOption } from './user-autocomplete';
 
 export type OperationsPage = 'verifications' | 'rpl' | 'categories' | 'programs' | 'sponsorships' | 'opportunities' | 'audit';
 export type AdminCall = <T>(path: string, body?: object, method?: string) => Promise<T>;
@@ -305,7 +306,7 @@ function Opportunities({ call }: { call: AdminCall }) {
 type Sponsor = { id: string; sponsorName: string; status: string; amountNgn: number; isShowcase: boolean };
 type Impact = Sponsor & { sponsorVisibilityEnabled: boolean; paymentReference?: string; programs: { id: string }[];
   metrics: { enrolledCount: number | null; completedCount: number | null } };
-type Candidate = { enrollmentId: string; email: string; displayName?: string; status: string; cohortTitle: string };
+type Candidate = { enrollmentId: string; email: string; displayName?: string; status: string; cohortTitle: string; notes?: string | null };
 
 function Sponsorships({ call, sponsorshipId }: { call: AdminCall; sponsorshipId?: string }) {
   const [status, setStatus] = useState('');
@@ -315,6 +316,8 @@ function Sponsorships({ call, sponsorshipId }: { call: AdminCall; sponsorshipId?
   const candidates = useResource<{ candidates: Candidate[] }>(call, path && path + '/candidates');
   const programs = useResource<Program[]>(call, path ? '/programs' : null);
   const work = useWork();
+  const [selectedCandidate, setSelectedCandidate] = useState<AdminUserOption | null>(null);
+  const [candidateEmail, setCandidateEmail] = useState<string | undefined>();
   const sponsor = impact.data;
   if (!path) return <>
     <h1>Sponsorships</h1>
@@ -346,10 +349,24 @@ function Sponsorships({ call, sponsorshipId }: { call: AdminCall; sponsorshipId?
       </section>
       {sponsor.status === 'ACTIVE' && <section><h2>Nominate a candidate</h2>
         <form method="post" onSubmit={(event) => submit(event, work, async (data) => {
-          await call(path + '/candidates', { cohortId: text(data, 'cohortId'), userId: text(data, 'userId') });
+          const userId = selectedCandidate?.id || text(data, 'userId');
+          if (!userId && !candidateEmail) throw new Error('Select a candidate from search or enter their email.');
+          await call(path + '/candidates', {
+            cohortId: text(data, 'cohortId'),
+            ...(userId ? { userId } : { email: candidateEmail }),
+          });
+          setSelectedCandidate(null);
+          setCandidateEmail(undefined);
           await Promise.all([candidates.reload(), impact.reload()]);
         })}>
-          <label>Candidate user ID<input name="userId" required /></label>
+          <UserAutocomplete
+            call={call}
+            selected={selectedCandidate}
+            onSelect={(user, rawEmail) => {
+              setSelectedCandidate(user);
+              setCandidateEmail(rawEmail);
+            }}
+          />
           <label>Cohort<select name="cohortId" required><option value="">Select a cohort</option>
             {programs.data?.filter((row) => sponsor.programs.some((program) => program.id === row.id)).flatMap((row) =>
               row.cohorts.filter((cohort) => cohort.status !== 'COMPLETED').map((cohort) =>
@@ -364,6 +381,7 @@ function Sponsorships({ call, sponsorshipId }: { call: AdminCall; sponsorshipId?
             await Promise.all([candidates.reload(), impact.reload()]);
           })}>
           <p>{row.displayName ?? row.email} · {row.cohortTitle}</p>
+          {row.notes && <p className="pa-meta">{row.notes}</p>}
           <label>Status<select name="status" key={row.status} defaultValue={row.status}><option>ENROLLED</option><option>IN_PROGRESS</option><option>COMPLETED</option></select></label>
           <button disabled={work.busy}>Save candidate status</button>
         </form>)}
@@ -390,7 +408,7 @@ function Audit({ call }: { call: AdminCall }) {
   const [offset, setOffset] = useState(0);
   const [query, setQuery] = useState({ action: '', targetType: '' });
   const filters = new URLSearchParams({ offset: String(offset), ...query });
-  const rows = useResource<{ id: string; action: string; targetType: string; targetId?: string; actorUserId?: string; actorAdminId?: string; createdAt: string }[]>(
+  const rows = useResource<{ id: string; action: string; targetType: string; targetId?: string; actorUserId?: string; actorAdminId?: string; actorName?: string | null; actorEmail?: string | null; createdAt: string }[]>(
     call, '/audit-logs?' + filters.toString());
   return <><h1>Audit log</h1>
     <form method="post" onSubmit={(event) => {
@@ -405,7 +423,7 @@ function Audit({ call }: { call: AdminCall }) {
     {!rows.data?.length && !rows.error && <Empty loading={!rows.data} message="No audit events match." />}
     <ul>{rows.data?.map((row) => <li key={row.id}>
       <strong>{row.action}</strong> · {row.targetType} {row.targetId} · {new Date(row.createdAt).toLocaleString()}
-      <div>Actor {row.actorAdminId ?? row.actorUserId ?? 'System'}</div>
+      <div>Actor: {row.actorName ? `${row.actorName}${row.actorEmail ? ` (${row.actorEmail})` : ''}` : (row.actorEmail ?? row.actorAdminId ?? row.actorUserId ?? 'System')}</div>
     </li>)}</ul>
     <div className="actions"><button disabled={!offset} onClick={() => setOffset(Math.max(0, offset - 50))}>Previous</button>
       <button disabled={rows.data?.length !== 50 || offset >= 10000} onClick={() => setOffset(offset + 50)}>Next</button></div>
