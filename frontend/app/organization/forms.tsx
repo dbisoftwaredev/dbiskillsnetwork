@@ -1,13 +1,12 @@
 'use client';
 
-import { useActionState, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { SubmitButton, TextField } from '../../components/fields';
 import { Alert, describedBy, Field } from '../../components/ui';
 import { ORGANIZATION_ROLES, SECTORS, type InviteRole } from '../../lib/rules';
-import type { FormState } from '../auth/actions';
-import { acceptInvitation, createOrganization, inviteMember, removeMember, updateOrganization } from './actions';
-
-const empty: FormState = {};
+import { useSubmit, type FormState } from '../../lib/client';
+import { acceptInvitation, createOrganization, inviteMember, removeMember, updateOrganization } from './requests';
 
 function SectorField({ defaultValue, error }: { defaultValue?: string; error?: string }) {
   const id = 'org-sector';
@@ -40,38 +39,44 @@ function ProfileFields({ state, initial }: { state: FormState; initial?: Profile
 }
 
 export function CreateOrganizationForm() {
-  const [state, action] = useActionState(createOrganization, empty);
+  const [state, submit, pending] = useSubmit(createOrganization);
   return (
-    <form action={action} className="ui-form" noValidate>
+    <form method="post" onSubmit={submit} className="ui-form" noValidate>
       {state.error ? <Alert>{state.error}</Alert> : null}
       <ProfileFields state={state} />
-      <SubmitButton pendingLabel="Creating workspace…">Create workspace</SubmitButton>
+      <SubmitButton pending={pending} pendingLabel="Creating workspace…">Create workspace</SubmitButton>
     </form>
   );
 }
 
 export function EditOrganizationForm({ organizationId, initial }: { organizationId: string; initial: Profile }) {
-  const [state, action] = useActionState(updateOrganization, empty);
+  const router = useRouter();
+  // The page around this form is server-rendered, so it is re-read once the change is saved.
+  const [state, submit, pending] = useSubmit(async (form) => {
+    const result = await updateOrganization(form);
+    if (result.done) router.refresh();
+    return result;
+  });
   return (
-    <form action={action} className="ui-form" noValidate>
+    <form method="post" onSubmit={submit} className="ui-form" noValidate>
       {state.error ? <Alert>{state.error}</Alert> : null}
       {state.done ? <Alert tone="success">Changes saved.</Alert> : null}
       <input type="hidden" name="organizationId" value={organizationId} />
       <ProfileFields state={state} initial={initial} />
-      <div className="ui-actions"><SubmitButton pendingLabel="Saving…">Save changes</SubmitButton></div>
+      <div className="ui-actions"><SubmitButton pending={pending} pendingLabel="Saving…">Save changes</SubmitButton></div>
     </form>
   );
 }
 
 export function InviteForm({ organizationId, roles }: { organizationId: string; roles: InviteRole[] }) {
-  const [state, action] = useActionState(inviteMember, empty);
+  const [state, submit, pending] = useSubmit(inviteMember);
   const form = useRef<HTMLFormElement>(null);
   const [role, setRole] = useState<string>(state.values?.role ?? roles[roles.length - 1]);
   useEffect(() => { if (state.done) form.current?.querySelector<HTMLInputElement>('input[name=email]')?.focus(); }, [state]);
   const f = state.fields ?? {};
 
   return (
-    <form ref={form} action={action} className="ui-form" noValidate key={state.done ? state.email : 'invite'}>
+    <form method="post" ref={form} onSubmit={submit} className="ui-form" noValidate key={state.done ? state.email : 'invite'}>
       {state.error ? <Alert>{state.error}</Alert> : null}
       {state.done ? <Alert tone="success">Invitation sent to <strong>{state.email}</strong>. It expires in 7 days.</Alert> : null}
       <input type="hidden" name="organizationId" value={organizationId} />
@@ -87,24 +92,30 @@ export function InviteForm({ organizationId, roles }: { organizationId: string; 
         ))}
         {f.role ? <p className="ui-error">{f.role}</p> : null}
       </fieldset>
-      <SubmitButton pendingLabel="Sending…">Send invitation</SubmitButton>
+      <SubmitButton pending={pending} pendingLabel="Sending…">Send invitation</SubmitButton>
     </form>
   );
 }
 
 /** Two-step remove: the first click asks, the second removes. */
 export function RemoveMemberButton({ organizationId, userId, email }: { organizationId: string; userId: string; email: string }) {
-  const [state, action] = useActionState(removeMember, empty);
+  const router = useRouter();
+  // The page around this form is server-rendered, so it is re-read once the change is saved.
+  const [state, submit, pending] = useSubmit(async (form) => {
+    const result = await removeMember(form);
+    if (result.done) router.refresh();
+    return result;
+  });
   const [asking, setAsking] = useState(false);
   if (!asking) {
     return <button type="button" className="ui-link-button ui-danger" onClick={() => setAsking(true)} aria-label={`Remove ${email}`}>Remove</button>;
   }
   return (
-    <form action={action} className="ui-confirm">
+    <form method="post" onSubmit={submit} className="ui-confirm">
       <input type="hidden" name="organizationId" value={organizationId} />
       <input type="hidden" name="userId" value={userId} />
       <span>Remove {email}?</span>
-      <SubmitButton variant="ghost" pendingLabel="Removing…">Yes, remove</SubmitButton>
+      <SubmitButton variant="ghost" pending={pending} pendingLabel="Removing…">Yes, remove</SubmitButton>
       <button type="button" className="ui-link-button" onClick={() => setAsking(false)}>Cancel</button>
       {state.error ? <p className="ui-error" role="alert">{state.error}</p> : null}
     </form>
@@ -112,12 +123,12 @@ export function RemoveMemberButton({ organizationId, userId, email }: { organiza
 }
 
 export function AcceptInvitationForm({ token }: { token: string }) {
-  const [state, action] = useActionState(acceptInvitation, empty);
+  const [state, submit, pending] = useSubmit(acceptInvitation);
   return (
-    <form action={action} className="ui-form">
+    <form method="post" onSubmit={submit} className="ui-form">
       {state.error ? <Alert>{state.error}</Alert> : null}
       <input type="hidden" name="token" value={token} />
-      <SubmitButton pendingLabel="Joining…">Join workspace</SubmitButton>
+      <SubmitButton pending={pending} pendingLabel="Joining…">Join workspace</SubmitButton>
     </form>
   );
 }

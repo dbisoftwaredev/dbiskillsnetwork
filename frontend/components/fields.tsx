@@ -1,12 +1,10 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react';
-import { useFormStatus } from 'react-dom';
 import { normalizeOtp, passwordStrength, PASSWORD_MIN } from '../lib/rules';
 import { describedBy, Field, Icon } from './ui';
 
-export function SubmitButton({ children, pendingLabel, variant = 'primary' }: { children: ReactNode; pendingLabel: string; variant?: 'primary' | 'ghost' }) {
-  const { pending } = useFormStatus();
+export function SubmitButton({ children, pending, pendingLabel, variant = 'primary' }: { children: ReactNode; pending: boolean; pendingLabel: string; variant?: 'primary' | 'ghost' }) {
   return (
     <button type="submit" className={`ui-button ui-button-${variant}`} disabled={pending} aria-disabled={pending}>
       {pending ? <><span className="ui-spinner" aria-hidden="true" />{pendingLabel}</> : children}

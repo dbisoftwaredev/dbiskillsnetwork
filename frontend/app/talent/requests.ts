@@ -1,12 +1,7 @@
-'use server';
+'use client';
 
-import { revalidatePath } from 'next/cache';
-import { api } from '../../lib/api';
-import { requireSession } from '../../lib/session';
+import { request, text, type FormState } from '../../lib/client';
 import { GOALS, PERSONAS, type Me } from '../../lib/talent';
-import type { FormState } from '../auth/actions';
-
-const text = (form: FormData, key: string) => String(form.get(key) ?? '').trim();
 
 function readCareer(form: FormData) {
   const values = {
@@ -27,8 +22,7 @@ function readCareer(form: FormData) {
 }
 
 /** Saves the career basics through PATCH /users/me (goal-first onboarding, save-and-resume). */
-export async function saveCareer(_: FormState, form: FormData): Promise<FormState> {
-  const session = await requireSession('/talent');
+export async function saveCareer(form: FormData): Promise<FormState> {
   const { values, fields } = readCareer(form);
   if (Object.keys(fields).length) return { fields, values };
 
@@ -37,9 +31,7 @@ export async function saveCareer(_: FormState, form: FormData): Promise<FormStat
   for (const key of ['displayName', 'location', 'persona', 'targetOccupation'] as const) if (values[key]) body[key] = values[key];
   body.onboardingStep = values.targetOccupation ? 'SKILLS' : 'ASPIRATION';
 
-  const result = await api<Me>('/users/me', { method: 'PATCH', token: session.accessToken, body });
+  const result = await request<Me>('/users/me', { method: 'PATCH', auth: true, body });
   if (!result.ok) return { error: result.message, values };
-  revalidatePath('/talent');
   return { done: true, values };
 }
-

@@ -1,17 +1,22 @@
 'use client';
 
-import { useActionState, useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { SubmitButton, TextField } from '../../components/fields';
 import { Alert, describedBy, Field, Icon } from '../../components/ui';
 import { GOALS, PERSONAS, ROLE_SUGGESTIONS, goalLabel, personaLabel, type Me } from '../../lib/talent';
-import type { FormState } from '../auth/actions';
-import { saveCareer } from './actions';
-
-const empty: FormState = {};
+import { useSubmit } from '../../lib/client';
+import { saveCareer } from './requests';
 
 /** Career basics: shows what we know, edits in place. Opens straight into editing until a goal exists. */
 export function CareerCard({ me }: { me: Me }) {
-  const [state, action] = useActionState(saveCareer, empty);
+  const router = useRouter();
+  // The dashboard around this card is server-rendered, so it is re-read once the change is saved.
+  const [state, submit, pending] = useSubmit(async (form) => {
+    const result = await saveCareer(form);
+    if (result.done) router.refresh();
+    return result;
+  });
   const [editing, setEditing] = useState(!me.onboarding.primaryGoal);
   const [saved, setSaved] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -52,7 +57,7 @@ export function CareerCard({ me }: { me: Me }) {
           <div><dt>Location</dt><dd>{location ?? <span className="tw-missing">Not set</span>}</dd></div>
         </dl>
       ) : (
-        <form action={action} className="ui-form tw-form" noValidate>
+        <form method="post" onSubmit={submit} className="ui-form tw-form" noValidate>
           {state.error ? <Alert>{state.error}</Alert> : null}
           <fieldset className={`tw-goals${f.primaryGoal ? ' has-error' : ''}`} aria-describedby={f.primaryGoal ? 'goal-error' : undefined}>
             <legend>What would you like to achieve?</legend>
@@ -79,7 +84,7 @@ export function CareerCard({ me }: { me: Me }) {
           </div>
 
           <div className="tw-form-actions">
-            <SubmitButton pendingLabel="Saving…">Save</SubmitButton>
+            <SubmitButton pending={pending} pendingLabel="Saving…">Save</SubmitButton>
             {o.primaryGoal ? <button type="button" className="ui-button ui-button-ghost" onClick={() => setEditing(false)}>Cancel</button> : null}
           </div>
           <p className="ui-hint"><Icon name="lock" size={14} /> Only you can see this until you choose to share your passport.</p>

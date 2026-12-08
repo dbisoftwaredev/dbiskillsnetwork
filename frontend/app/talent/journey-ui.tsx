@@ -410,7 +410,7 @@ export function CredentialsManager() {
     return (
       <section id="add" className="dw-card cr-form" aria-labelledby="add-heading">
         <div className="dw-head"><h2 id="add-heading">Add a credential</h2><button type="button" className="ui-link-button" onClick={() => { setAdding(false); setErrors({}); }}>Cancel</button></div>
-        <form className="ui-form" onSubmit={submit} noValidate>
+        <form method="post" className="ui-form" onSubmit={submit} noValidate>
           <fieldset className="dw-types">
             <legend>What are you adding?</legend>
             {(Object.keys(CLAIM_TYPES) as ClaimType[]).map((t) => (

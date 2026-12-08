@@ -50,9 +50,16 @@ test('the dashboard opens only when name, goal and target role are all set', () 
   assert.equal(profileComplete({ ...full, onboarding: { ...full.onboarding, primaryGoal: null } }), false);
 });
 
+test('the API decides whether the profile is complete when it says so', () => {
+  const blank = me();
+  assert.equal(profileComplete({ ...blank, profile: { ...blank.profile, complete: true } }), true);
+  const full = me({ profile: { displayName: 'Ada Okafor', location: null, complete: false }, onboarding: { ...blank.onboarding, primaryGoal: 'FIND_JOB', targetOccupation: 'Data Analyst' } });
+  assert.equal(profileComplete(full), false);
+});
+
 // --- Complete your profile: states, local governments and the form's rules ---
 const { STATES, lgasFor, stateSlug, stateFromSlug } = require('../lib/nigeria.ts');
-const { validateProfile, fullName, splitName, ageOn, emptyProfile } = require('../lib/profile.ts');
+const { validateProfile, fullName, splitName, ageOn, emptyProfile, profileFromMe, profileBody } = require('../lib/profile.ts');
 
 test('Nigeria has 37 states (with the FCT) and 774 local governments', () => {
   assert.equal(STATES.length, 37);
@@ -77,9 +84,28 @@ test('the profile form needs every required answer and a local government inside
   assert.deepEqual(validateProfile(good, today), {});
   assert.deepEqual(Object.keys(validateProfile(emptyProfile(), today)).sort(),
     ['dateOfBirth', 'firstName', 'gender', 'lgaOfOrigin', 'maritalStatus', 'primaryGoal', 'stateOfOrigin', 'stateOfResidence', 'surname', 'targetOccupation']);
-  assert.ok(validateProfile({ ...good, lgaOfOrigin: 'Ikeja' }, today).lgaOfOrigin);
+  assert.ok(validateProfile({ ...good, lgaOfOrigin: 'Ikeja' }, today, lgasFor('Anambra')).lgaOfOrigin);
+  assert.deepEqual(validateProfile(good, today, lgasFor('Anambra')), {});
   assert.ok(validateProfile({ ...good, dateOfBirth: '2015-01-01' }, today).dateOfBirth);
   assert.ok(validateProfile({ ...good, dateOfBirth: '2000-02-30' }, today).dateOfBirth);
   assert.equal(ageOn('2000-12-08', today), 25);
   assert.equal(ageOn('2000-12-07', today), 26);
+});
+
+test('the profile form reads what the API holds and sends every answer back', () => {
+  const saved = me({
+    profile: { displayName: 'Ada Ngozi Obi', location: 'Lagos', firstName: 'Ada', otherNames: 'Ngozi', surname: 'Obi', dateOfBirth: '2000-05-01', gender: 'FEMALE',
+      maritalStatus: 'SINGLE', stateOfOrigin: 'Anambra', lgaOfOrigin: 'Awka South', stateOfResidence: 'Lagos' },
+    onboarding: { ...me().onboarding, primaryGoal: 'FIND_JOB', targetOccupation: 'Data Analyst' },
+  });
+  const values = profileFromMe(saved);
+  assert.equal(values.dateOfBirth, '2000-05-01');
+  assert.equal(values.lgaOfOrigin, 'Awka South');
+  assert.deepEqual(profileBody({ ...values, firstName: ' Ada ', otherNames: '' }), {
+    firstName: 'Ada', otherNames: '', surname: 'Obi', dateOfBirth: '2000-05-01', gender: 'FEMALE', maritalStatus: 'SINGLE',
+    stateOfOrigin: 'Anambra', lgaOfOrigin: 'Awka South', stateOfResidence: 'Lagos', primaryGoal: 'FIND_JOB', targetOccupation: 'Data Analyst', onboardingStep: 'SKILLS',
+  });
+  // A name saved before the parts existed is split; nobody signed in gives an empty form.
+  assert.equal(profileFromMe(me({ profile: { displayName: 'Ada Obi', location: null } })).surname, 'Obi');
+  assert.deepEqual(profileFromMe(null), emptyProfile());
 });

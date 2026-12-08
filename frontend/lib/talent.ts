@@ -31,12 +31,22 @@ export type Me = {
   emailVerified: boolean;
   mfaEnabled: boolean;
   createdAt: string;
-  profile: { displayName: string | null; location: string | null };
+  profile: {
+    displayName: string | null; location: string | null;
+    firstName?: string | null; otherNames?: string | null; surname?: string | null; dateOfBirth?: string | null;
+    gender?: 'FEMALE' | 'MALE' | null; maritalStatus?: 'SINGLE' | 'MARRIED' | 'DIVORCED' | 'SEPARATED' | 'WIDOWED' | null;
+    stateOfOrigin?: string | null; lgaOfOrigin?: string | null; stateOfResidence?: string | null;
+    state?: string | null; lga?: string | null; ageBand?: string | null;
+    /** Worked out by the API: a name, a goal and a target role are all saved. */
+    complete?: boolean;
+  };
   onboarding: { primaryGoal: Goal | null; persona: Persona | null; targetOccupation: string | null; step: string; completedAt: string | null };
 };
 
-/** The dashboard opens only once we know who someone is and what they are aiming for. */
+/** The dashboard opens only once we know who someone is and what they are aiming for. The API
+ *  says so in `profile.complete`; the same rule is applied here when that answer is missing. */
 export function profileComplete(me: Pick<Me, 'profile' | 'onboarding'>): boolean {
+  if (typeof me.profile.complete === 'boolean') return me.profile.complete;
   return Boolean(me.profile.displayName?.trim() && me.onboarding.primaryGoal && me.onboarding.targetOccupation?.trim());
 }
 
