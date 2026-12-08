@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
-import './globals.css';
+import './platform-admin.css';
 
 export const metadata = { title: 'DBI Platform Admin' };
 
 export default function Layout({ children }: { children: ReactNode }) {
-  return <html lang="en"><body>{children}</body></html>;
+  return <div className="pa-shell">{children}</div>;
 }

@@ -3,14 +3,13 @@
   "private": true,
   "workspaces": [
     "backend",
-    "frontend",
-    "platform-admin"
+    "frontend"
   ],
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "dev": "concurrently --kill-others -n api,web,admin \"npm run dev -w backend\" \"npm run dev -w frontend\" \"npm run dev -w platform-admin\"",
+    "dev": "concurrently --kill-others -n api,web \"npm run dev -w backend\" \"npm run dev -w frontend\"",
     "build": "npm run build --workspaces",
     "typecheck": "npm run typecheck --workspaces",
     "test": "npm run test --workspaces",

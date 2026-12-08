@@ -9,7 +9,6 @@ export default defineConfig({
   ],
   webServer: [
     { command: 'npm.cmd start -w backend', url: 'http://127.0.0.1:3001/api/v1/health', reuseExistingServer: false },
-    { command: 'npm.cmd start -w platform-admin', url: 'http://localhost:3002/platform-admin/login', reuseExistingServer: false },
     { command: 'npm.cmd start -w frontend', url: 'http://localhost:3000', reuseExistingServer: false },
   ],
 });
