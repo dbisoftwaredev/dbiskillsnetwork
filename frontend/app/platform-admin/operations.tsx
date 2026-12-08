@@ -349,11 +349,13 @@ function Sponsorships({ call, sponsorshipId }: { call: AdminCall; sponsorshipId?
       </section>
       {sponsor.status === 'ACTIVE' && <section><h2>Nominate a candidate</h2>
         <form method="post" onSubmit={(event) => submit(event, work, async (data) => {
-          const userId = selectedCandidate?.id || text(data, 'userId');
-          if (!userId && !candidateEmail) throw new Error('Select a candidate from search or enter their email.');
+          const fallbackValue = candidateEmail?.trim();
+          const isFallbackUuid = Boolean(fallbackValue && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(fallbackValue));
+          const userId = selectedCandidate?.id || text(data, 'userId') || (isFallbackUuid ? fallbackValue : '');
+          if (!userId && !fallbackValue) throw new Error('Select a candidate from search or enter their email or user ID.');
           await call(path + '/candidates', {
             cohortId: text(data, 'cohortId'),
-            ...(userId ? { userId } : { email: candidateEmail }),
+            ...(userId ? { userId } : { email: fallbackValue }),
           });
           setSelectedCandidate(null);
           setCandidateEmail(undefined);
