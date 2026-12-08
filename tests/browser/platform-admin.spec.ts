@@ -177,3 +177,40 @@ test('frontend proxy forwards the admin refresh cookie on sign-out', async ({ co
   const withCookie = await context.request.post(path, { headers });
   expect(withCookie.status()).toBe(401);
 });
+
+test('super admin can resend and delete expired invitations', async ({ page }) => {
+  const invitee = {
+    id: 'invitee', email: 'invitee@example.test', firstName: 'Test', lastName: 'Invitee',
+    role: 'DBI_ADMIN', isActive: false, invitationPending: true, invitationExpired: true,
+  };
+  let state: 'expired' | 'pending' | 'deleted' = 'expired';
+  await page.route('**/api/v1/admin/**', async (route) => {
+    const path = new URL(route.request().url()).pathname.split('/admin/')[1];
+    if (path === 'auth/refresh') return route.fulfill({ json: { accessToken } });
+    if (path === 'auth/me') return route.fulfill({ json: operator });
+    if (path === 'overview') return route.fulfill({ json: {} });
+    if (path === 'admins') return route.fulfill({
+      json: state === 'deleted' ? [] : [{ ...invitee, invitationExpired: state === 'expired' }],
+    });
+    if (path === 'admins/invitee/invitation/resend') {
+      expect(route.request().method()).toBe('POST');
+      state = 'pending';
+      return route.fulfill({ status: 204 });
+    }
+    expect(path).toBe('admins/invitee/invitation');
+    expect(route.request().method()).toBe('DELETE');
+    state = 'deleted';
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto('/platform-admin/admins');
+  await expect(page.getByText('Invitation expired')).toBeVisible();
+  await page.getByRole('button', { name: 'Resend invitation' }).click();
+  await expect(page.getByText('Invitation pending')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Delete invitation' })).toHaveCount(0);
+  state = 'expired';
+  await page.reload();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Delete invitation' }).click();
+  await expect(page.getByText('Invitation deleted.')).toBeVisible();
+  await expect(page.getByText(invitee.email)).toHaveCount(0);
+});

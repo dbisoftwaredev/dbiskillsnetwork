@@ -75,6 +75,8 @@ test('Swagger serves the versioned API contract outside production and base rout
       ['/api/v1/admin/admins', 'post'],
       ['/api/v1/admin/admins/{id}', 'patch'],
       ['/api/v1/admin/admins/{id}/password-reset', 'post'],
+      ['/api/v1/admin/admins/{id}/invitation/resend', 'post'],
+      ['/api/v1/admin/admins/{id}/invitation', 'delete'],
       ['/api/v1/admin/users', 'get'],
       ['/api/v1/admin/users/{id}/password-reset', 'post'],
       ['/api/v1/auth/mfa/setup', 'post'],

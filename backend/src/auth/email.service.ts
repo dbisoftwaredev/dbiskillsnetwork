@@ -1,5 +1,6 @@
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import nodemailer from 'nodemailer';
+import { platformAdminInvitationEmail } from './admin-invitation-email';
 import { readConfig } from '../config';
 
 @Injectable()
@@ -55,6 +56,12 @@ export class AuthEmailService {
       textContent: `You have been invited to join ${organizationName} on Digital Stem League. Sign in with this email address to accept: ${link}`,
       htmlContent: `<p>You have been invited to join ${safeOrganizationName} on Digital Stem League.</p><p><a href="${link.replaceAll('&', '&amp;')}">Sign in to accept the invitation</a></p>`,
     });
+  }
+
+  async sendPlatformAdminInvitation(to: string, token: string, firstName: string, role: 'DBI_ADMIN' | 'SUPER_ADMIN'): Promise<void> {
+    const url = new URL('/platform-admin/setup', readConfig().appOrigin);
+    url.hash = new URLSearchParams({ token }).toString();
+    await this.send(to, platformAdminInvitationEmail(firstName, role, url.toString()));
   }
 
   async sendPlatformAdminLink(to: string, token: string, page: 'setup' | 'reset-password'): Promise<void> {
