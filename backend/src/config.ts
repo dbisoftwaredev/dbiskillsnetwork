@@ -16,7 +16,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env) {
   }
   const googleClientId = env.GOOGLE_CLIENT_ID?.trim();
   const brevoApiKey = env.BREVO_API_KEY?.trim();
-  const brevoFromEmail = env.BREVO_FROM_EMAIL?.trim();
+  const brevoFromEmail = env.BREVO_FROM_EMAIL?.trim() || env.EMAIL_FROM?.trim();
   if (brevoFromEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(brevoFromEmail)) {
     throw new Error('BREVO_FROM_EMAIL must be a valid email address');
   }
@@ -65,7 +65,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env) {
     smtp,
     brevoApiKey,
     brevoFromEmail,
-    brevoFromName: env.BREVO_FROM_NAME?.trim() || 'Digital Stem League',
+    brevoFromName: env.BREVO_FROM_NAME?.trim() || env.EMAIL_FROM_NAME?.trim() || 'Digital Stem League',
     termsVersion,
     privacyVersion,
     swaggerEnabled: swaggerSetting === 'true' || (environment !== 'production' && swaggerSetting !== 'false'),
