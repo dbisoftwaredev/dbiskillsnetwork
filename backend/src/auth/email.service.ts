@@ -70,6 +70,40 @@ export class AuthEmailService {
 
   private async send(to: string, content: { subject: string; textContent: string; htmlContent: string }): Promise<void> {
     const config = readConfig();
+    const hasBrevo = Boolean(config.brevoApiKey && config.brevoFromEmail);
+
+    if (hasBrevo) {
+      let response: Response | null = null;
+      try {
+        response = await fetch('https://api.brevo.com/v3/smtp/email', {
+          method: 'POST',
+          headers: {
+            'api-key': config.brevoApiKey!,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({
+            sender: { email: config.brevoFromEmail, name: config.brevoFromName },
+            to: [{ email: to }],
+            ...content,
+          }),
+          signal: AbortSignal.timeout(10_000),
+        });
+      } catch {
+        if (!config.smtp) {
+          throw new ServiceUnavailableException('Email delivery is temporarily unavailable');
+        }
+        this.logger.warn('Brevo delivery failed, trying SMTP fallback');
+      }
+
+      if (response) {
+        if (response.ok) return;
+        if (!config.smtp) {
+          throw new ServiceUnavailableException(`Email delivery provider returned HTTP ${response.status}`);
+        }
+        this.logger.warn(`Brevo returned HTTP ${response.status}, trying SMTP fallback`);
+      }
+    }
+
     if (config.smtp) {
       const { from, ...connection } = config.smtp;
       const transport = nodemailer.createTransport({
@@ -88,51 +122,16 @@ export class AuthEmailService {
           html: content.htmlContent,
         });
         return;
-      } catch (error) {
-        const { code, command, responseCode, syscall, timeoutType } = error as {
-          code?: string; command?: string; responseCode?: number; syscall?: string; timeoutType?: string;
-        };
-        const rejected = typeof responseCode === 'number' && responseCode >= 400 && responseCode < 600;
-        const beforeSubmission = code === 'EDNS' || code === 'EAUTH' || syscall === 'connect'
-          || ['CONNECT_TIMEOUT', 'GREETING_TIMEOUT', 'UPGRADE_TIMEOUT'].includes(timeoutType ?? '')
-          || ['EHLO', 'HELO', 'STARTTLS', 'MAIL FROM', 'RCPT TO'].includes(command ?? '');
-        const canFallback = (rejected || beforeSubmission) && config.brevoApiKey && config.brevoFromEmail;
-        this.logger.warn(canFallback ? 'SMTP delivery failed, trying Brevo' : 'SMTP delivery failed');
-        if (!canFallback) {
-          throw new ServiceUnavailableException('Email delivery is temporarily unavailable');
-        }
+      } catch {
+        this.logger.warn('SMTP delivery failed');
+        throw new ServiceUnavailableException('Email delivery is temporarily unavailable');
       } finally {
         transport.close();
       }
-    } else if (config.smtpEnabled) {
+    } else if (config.smtpEnabled && !hasBrevo) {
       this.logger.warn('SMTP is enabled but its configuration is incomplete or invalid');
     }
 
-    if (!config.brevoApiKey || !config.brevoFromEmail) {
-      throw new ServiceUnavailableException('Email delivery is not configured');
-    }
-
-    let response: Response;
-    try {
-      response = await fetch('https://api.brevo.com/v3/smtp/email', {
-        method: 'POST',
-        headers: {
-          'api-key': config.brevoApiKey,
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          sender: { email: config.brevoFromEmail, name: config.brevoFromName },
-          to: [{ email: to }],
-          ...content,
-        }),
-        signal: AbortSignal.timeout(10_000),
-      });
-    } catch {
-      throw new ServiceUnavailableException('Email delivery is temporarily unavailable');
-    }
-
-    if (!response.ok) {
-      throw new ServiceUnavailableException(`Email delivery provider returned HTTP ${response.status}`);
-    }
+    throw new ServiceUnavailableException('Email delivery is not configured');
   }
 }

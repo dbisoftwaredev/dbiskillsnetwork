@@ -8,7 +8,7 @@ import { AuthService } from '../src/auth/auth.service';
 import nodemailer from 'nodemailer';
 import { AuthEmailService } from '../src/auth/email.service';
 
-test('transactional email selects SMTP first and falls back only when safe', async (t) => {
+test('transactional email selects Brevo first (including EMAIL_FROM alias) and falls back to SMTP when enabled', async (t) => {
   const settings = {
     SMTP_ENABLED: 'true',
     SMTP_HOST: 'smtp.example.com',
@@ -18,9 +18,11 @@ test('transactional email selects SMTP first and falls back only when safe', asy
     SMTP_SECURE: 'tls',
     SMTP_FROM_EMAIL: 'smtp@example.com',
     BREVO_API_KEY: 'test-key',
-    BREVO_FROM_EMAIL: 'brevo@example.com',
+    EMAIL_FROM: 'brevo@example.com',
+    EMAIL_FROM_NAME: 'Digital Stem League',
   };
-  const previous = Object.entries(settings).map(([key]) => [key, process.env[key]] as const);
+  const previous = Object.entries({ ...settings, BREVO_FROM_EMAIL: '' }).map(([key]) => [key, process.env[key]] as const);
+  delete process.env.BREVO_FROM_EMAIL;
   Object.assign(process.env, settings);
   t.after(() => {
     for (const [key, value] of previous) {
@@ -36,33 +38,20 @@ test('transactional email selects SMTP first and falls back only when safe', asy
   const email = new AuthEmailService();
 
   await email.sendVerificationEmail('member@example.com', 'verification-token');
-  assert.match(sendMail.mock.calls[0].arguments[0].text, /\/auth\/verify-email\?token=verification-token/);
-  assert.deepEqual(createTransport.mock.calls[0].arguments[0], {
-    host: 'smtp.example.com', port: 587, secure: false, requireTLS: true,
-    auth: { user: 'sender', pass: 'test-password' },
-    connectionTimeout: 5_000, greetingTimeout: 5_000, socketTimeout: 10_000,
-  });
-  assert.equal(close.mock.callCount(), 1);
-  assert.equal(brevo.mock.callCount(), 0);
-
-  sendMail.mock.mockImplementationOnce(async () => { throw { command: 'CONN', code: 'ETIMEDOUT', timeoutType: 'CONNECT_TIMEOUT' }; });
-  await email.sendMfaCode('member@example.com', '123456');
   assert.equal(brevo.mock.callCount(), 1);
+  assert.equal(createTransport.mock.callCount(), 0);
 
-  sendMail.mock.mockImplementationOnce(async () => { throw { command: 'CONN', code: 'ETIMEDOUT', timeoutType: 'SOCKET_TIMEOUT' }; });
-  await assert.rejects(email.sendMfaCode('member@example.com', '123456'), /temporarily unavailable/);
-  assert.equal(brevo.mock.callCount(), 1);
-
-  process.env.SMTP_PORT = 'invalid';
+  brevo.mock.mockImplementationOnce(async () => new Response(null, { status: 500 }));
   await email.sendMfaCode('member@example.com', '123456');
   assert.equal(brevo.mock.callCount(), 2);
-
-  process.env.SMTP_ENABLED = 'false';
-  await email.sendMfaCode('member@example.com', '123456');
-  assert.equal(createTransport.mock.callCount(), 3);
-  assert.equal(brevo.mock.callCount(), 3);
+  assert.equal(createTransport.mock.callCount(), 1);
+  assert.equal(close.mock.callCount(), 1);
 
   delete process.env.BREVO_API_KEY;
+  await email.sendMfaCode('member@example.com', '123456');
+  assert.equal(createTransport.mock.callCount(), 2);
+
+  process.env.SMTP_ENABLED = 'false';
   await assert.rejects(email.sendMfaCode('member@example.com', '123456'), /Email delivery is not configured/);
 });
 
