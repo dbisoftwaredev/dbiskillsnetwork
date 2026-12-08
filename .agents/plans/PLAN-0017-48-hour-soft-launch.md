@@ -120,3 +120,6 @@ Backend code implemented locally on codex/plan-0017-backend from dev at 93bff80.
 
 # Requirements revision — 2026-12-08
 Incorporated the supplied functional clarifications. The earlier local implementation and OpenAPI export predate the revised enrollment, application and RPL contracts. The revised plan remains DRAFT.
+
+# Jed's implementation progress — 2026-12-08
+Implemented the launch APIs and Platform Admin controls on codex/plan-0017-backend at 9359e1e09df49e47b0cad3b5de9e41e9fc280d78. Migration 0013_plan_0017_workflows passed fresh and populated-upgrade checks in disposable PostgreSQL. Tested preservation of legacy enrollment and application records, final-seat approval, participant export data, creator authorization and responses, and private RPL publication. Backend tests passed 39/39, frontend tests 29/29, browser tests 24/24, and workspace typecheck and builds passed. Exported the revised OpenAPI document for Kate. Staging migration and DBI Operations acceptance are pending, as are live new-user Brevo activation and publication of a verified Legacy of Traditions pledge. The plan remains DRAFT.
