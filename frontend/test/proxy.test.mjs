@@ -10,12 +10,9 @@ test('browser API requests stay on the frontend origin', async () => {
   });
 });
 
-test('platform admin pages and prefixed assets proxy to the console process', async () => {
+test('platform admin pages are served directly by frontend without a separate console proxy', async () => {
   const rules = (await config.rewrites()).filter(({ source }) => source.startsWith('/platform-admin'));
-  assert.deepEqual(rules, [
-    { source: '/platform-admin', destination: 'http://127.0.0.1:3002/platform-admin' },
-    { source: '/platform-admin/:path*', destination: 'http://127.0.0.1:3002/platform-admin/:path*' },
-  ]);
+  assert.deepEqual(rules, []);
   assert.deepEqual(await config.redirects(), [
     { source: '/admin/verifications', destination: '/platform-admin/verifications', permanent: false },
   ]);
