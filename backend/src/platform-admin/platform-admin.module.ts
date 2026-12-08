@@ -4,7 +4,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { ApiBearerAuth, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { IsBoolean, IsIn, IsString, Matches, MaxLength, MinLength, ValidateIf } from 'class-validator';
-import { and, count, desc, eq, sql } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import { AuthModule } from '../auth/auth.module';
 import { ForgotPasswordDto, ResetPasswordDto } from '../auth/auth.dto';
 import { AuthEmailService } from '../auth/email.service';
@@ -12,7 +12,7 @@ import { AuthService } from '../auth/auth.service';
 import { readConfig } from '../config';
 import { DatabaseService } from '../database';
 import { DatabaseModule } from '../database.module';
-import { auditLogs, credentialWalletItems, opportunities, organizationVerificationSubmissions, programCohorts, programs, sponsorships, users } from '../schema';
+import { auditLogs, credentialWalletItems, opportunities, organizationVerificationSubmissions, platformAdmins, programCohorts, programs, sponsorships, userProfiles, users } from '../schema';
 import { AdminAccount, adminProfile, PlatformAdminService, refreshSeconds } from './platform-admin.service';
 
 class PlatformAdminSignInDto extends ForgotPasswordDto {
@@ -217,9 +217,48 @@ class AdminAccountsController {
 
   @Get('users')
   @Header('Cache-Control', 'private, no-store')
-  findUser(@Query() query: ForgotPasswordDto) {
-    return this.database.db.select({ id: users.id, email: users.email, accountType: users.accountType })
-      .from(users).where(eq(users.email, query.email.trim().toLowerCase())).limit(1);
+  findUser(
+    @Query('email') email?: string,
+    @Query('q') q?: string,
+    @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit = 10,
+  ) {
+    const cleanEmail = email?.trim().toLowerCase();
+    const cleanQuery = q?.trim();
+    if (!cleanEmail && (!cleanQuery || cleanQuery.length < 2)) {
+      return [];
+    }
+
+    const take = Math.max(1, Math.min(limit, 20));
+    const base = this.database.db
+      .select({
+        id: users.id,
+        email: users.email,
+        accountType: users.accountType,
+        displayName: userProfiles.displayName,
+        state: userProfiles.state,
+        lga: userProfiles.lga,
+      })
+      .from(users)
+      .leftJoin(userProfiles, eq(userProfiles.userId, users.id));
+
+    if (cleanQuery && cleanQuery.length >= 2) {
+      const pattern = `%${cleanQuery}%`;
+      return base
+        .where(
+          or(
+            ilike(users.email, pattern),
+            ilike(userProfiles.displayName, pattern),
+            ilike(userProfiles.firstName, pattern),
+            ilike(userProfiles.surname, pattern),
+            ilike(userProfiles.state, pattern),
+            ilike(userProfiles.lga, pattern),
+          ),
+        )
+        .orderBy(users.email)
+        .limit(take);
+    }
+
+    return base.where(eq(users.email, cleanEmail!)).limit(1);
   }
 
   @Post('users/:id/password-reset')
@@ -271,16 +310,27 @@ class OperationalOverviewController {
     @Query('offset', new DefaultValuePipe(0), ParseIntPipe) offset = 0,
   ) {
     return this.database.db.select({
-      id: auditLogs.id, actorUserId: auditLogs.actorUserId, actorAdminId: auditLogs.actorAdminId,
-      action: auditLogs.action, targetType: auditLogs.targetType, targetId: auditLogs.targetId, createdAt: auditLogs.createdAt,
+      id: auditLogs.id,
+      actorUserId: auditLogs.actorUserId,
+      actorAdminId: auditLogs.actorAdminId,
+      actorName: sql<string | null>`coalesce(nullif(trim(concat(${platformAdmins.firstName}, ' ', ${platformAdmins.lastName})), ''), ${userProfiles.displayName})`,
+      actorEmail: sql<string | null>`coalesce(${platformAdmins.email}, ${users.email})`,
+      action: auditLogs.action,
+      targetType: auditLogs.targetType,
+      targetId: auditLogs.targetId,
+      createdAt: auditLogs.createdAt,
       metadata: sql<Record<string, unknown> | null>`case when ${auditLogs.action} = 'PLATFORM_ADMIN_ACCOUNT_UPDATED'
         then jsonb_build_object('previousRole', ${auditLogs.metadata}->'previousRole', 'role', ${auditLogs.metadata}->'role',
           'previouslyActive', ${auditLogs.metadata}->'previouslyActive', 'isActive', ${auditLogs.metadata}->'isActive')
         else null end`,
-    }).from(auditLogs).where(and(
-      action ? eq(auditLogs.action, action) : undefined,
-      targetType ? eq(auditLogs.targetType, targetType) : undefined,
-    )).orderBy(desc(auditLogs.createdAt), desc(auditLogs.id)).limit(50).offset(Math.max(0, Math.min(offset, 10000)));
+    }).from(auditLogs)
+      .leftJoin(platformAdmins, eq(auditLogs.actorAdminId, platformAdmins.id))
+      .leftJoin(users, eq(auditLogs.actorUserId, users.id))
+      .leftJoin(userProfiles, eq(auditLogs.actorUserId, userProfiles.userId))
+      .where(and(
+        action ? eq(auditLogs.action, action) : undefined,
+        targetType ? eq(auditLogs.targetType, targetType) : undefined,
+      )).orderBy(desc(auditLogs.createdAt), desc(auditLogs.id)).limit(50).offset(Math.max(0, Math.min(offset, 10000)));
   }
 }
 

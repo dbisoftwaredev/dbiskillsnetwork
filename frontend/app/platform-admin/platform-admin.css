@@ -41,3 +41,12 @@
 .pa-shell .metrics dd { font-size: 2rem; margin: 0; font-weight: 700; }
 .pa-shell .candidate { margin-block: 1.5rem; padding-block: 1rem; border-top: 1px solid var(--navy); }
 .pa-shell .break-word { overflow-wrap: anywhere; }
+
+.pa-shell .pa-autocomplete { position: relative; display: grid; gap: .4rem; max-width: 30rem; }
+.pa-shell .pa-label { font-weight: 500; }
+.pa-shell .pa-meta { font-size: .875rem; opacity: .82; margin: 0; }
+.pa-shell .pa-selected { display: flex; justify-content: space-between; align-items: center; gap: 1rem; border: 1px solid var(--teal); border-radius: .35rem; padding: .6rem .8rem; background: #fff; }
+.pa-shell .pa-dropdown { list-style: none; margin: 0; padding: .25rem; border: 1px solid var(--navy); border-radius: .35rem; background: #fff; max-height: 14rem; overflow-y: auto; }
+.pa-shell .pa-dropdown li { margin: 0; }
+.pa-shell .pa-option { width: 100%; display: grid; gap: .15rem; text-align: left; background: transparent; color: var(--navy); border: 0; margin: 0; padding: .5rem .65rem; border-radius: .25rem; }
+.pa-shell .pa-option:hover, .pa-shell .pa-option.active { background: var(--cloud); border-left: 3px solid var(--teal); }

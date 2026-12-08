@@ -304,6 +304,10 @@ export class SponsorshipService {
   }
 
   async addCandidate(actor: string | { adminId: string }, sponsorshipId: string, input: AddSponsoredCandidateDto) {
+    if (!input.userId && !input.email) {
+      throw new BadRequestException('Either userId or email is required');
+    }
+
     const sponsorship = await this.getSponsorshipOrThrow(sponsorshipId);
     if (typeof actor === 'string') await this.assertCanManageSponsorship(actor, sponsorship);
 
@@ -333,26 +337,59 @@ export class SponsorshipService {
     const [targetUser] = await this.dbService.db
       .select({ id: users.id })
       .from(users)
-      .where(eq(users.id, input.userId))
+      .where(input.userId ? eq(users.id, input.userId) : sql`lower(${users.email}) = ${input.email!.trim().toLowerCase()}`)
       .limit(1);
     if (!targetUser) {
       throw new NotFoundException('Candidate user not found');
     }
 
     const [existing] = await this.dbService.db
-      .select({ id: programEnrollments.id })
+      .select({
+        id: programEnrollments.id,
+        sponsorshipId: programEnrollments.sponsorshipId,
+        notes: programEnrollments.notes,
+        enrolledAt: programEnrollments.enrolledAt,
+      })
       .from(programEnrollments)
-      .where(and(eq(programEnrollments.cohortId, input.cohortId), eq(programEnrollments.userId, input.userId)))
+      .where(and(eq(programEnrollments.cohortId, input.cohortId), eq(programEnrollments.userId, targetUser.id)))
       .limit(1);
+
     if (existing) {
-      throw new ConflictException('Candidate is already enrolled in this cohort');
+      if (existing.sponsorshipId !== null) {
+        throw new ConflictException('Candidate is already sponsored in this cohort');
+      }
+      const linkedIndicator = `Linked to sponsorship from existing un-sponsored enrollment (${existing.enrolledAt.toISOString().slice(0, 10)}); review for external refund if applicable.`;
+      const combinedNotes = [existing.notes, input.notes?.trim(), linkedIndicator].filter(Boolean).join(' | ').slice(0, 500);
+      const [linked] = await this.dbService.db
+        .update(programEnrollments)
+        .set({
+          sponsorshipId,
+          ...(input.ageBand !== undefined && { ageBand: input.ageBand.trim() || null }),
+          notes: combinedNotes,
+        })
+        .where(eq(programEnrollments.id, existing.id))
+        .returning();
+
+      await this.audit.record({
+        ...(typeof actor === 'string' ? { actorUserId: actor } : { actorAdminId: actor.adminId }),
+        action: 'SPONSORED_CANDIDATE_LINKED',
+        targetType: 'PROGRAM_ENROLLMENT',
+        targetId: linked.id,
+        metadata: {
+          sponsorshipId,
+          cohortId: input.cohortId,
+          candidateUserId: targetUser.id,
+          linkedFromSelfEnrollment: true,
+        },
+      });
+      return linked;
     }
 
     const [enrollment] = await this.dbService.db
       .insert(programEnrollments)
       .values({
         cohortId: input.cohortId,
-        userId: input.userId,
+        userId: targetUser.id,
         sponsorshipId,
         status: 'ENROLLED',
         ageBand: input.ageBand?.trim() ?? null,
@@ -368,7 +405,7 @@ export class SponsorshipService {
       metadata: {
         sponsorshipId,
         cohortId: input.cohortId,
-        candidateUserId: input.userId,
+        candidateUserId: targetUser.id,
       },
     });
 
