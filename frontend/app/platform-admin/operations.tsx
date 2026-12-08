@@ -216,12 +216,13 @@ function ReviewQueue({ call, rpl }: { call: AdminCall; rpl: boolean }) {
                           <button
                             type="button"
                             className={isSelected ? 'pa-btn-navy pa-btn-sm' : 'pa-btn-secondary pa-btn-sm'}
+                            aria-label={'Review ' + (row.title ?? row.organizationName)}
                             onClick={() => {
                               setSelection(row);
                               setEvidence('');
                             }}
                           >
-                            {row.title ?? row.organizationName}
+                            Review
                           </button>
                         </td>
                       </tr>
@@ -431,13 +432,23 @@ function Categories({ call }: { call: AdminCall }) {
                       </td>
                       <td>
                         <div className="actions">
-                          <button type="button" className="pa-btn-secondary pa-btn-sm" onClick={() => setEditing(row)}>
-                            Edit {row.name}
+                          <button
+                            type="button"
+                            className="pa-btn-secondary pa-btn-sm"
+                            aria-label={'Edit ' + row.name}
+                            onClick={() => setEditing(row)}
+                          >
+                            Edit
                           </button>
                           <button
                             disabled={work.busy}
                             type="button"
                             className={row.isActive ? 'pa-btn-danger pa-btn-sm' : 'pa-btn-sm'}
+                            title={
+                              row.isActive
+                                ? 'Suspends this category for new programs/opportunities without breaking existing linked items.'
+                                : 'Re-enable this category for new programs and opportunities.'
+                            }
                             onClick={() =>
                               void work.run(async () => {
                                 await call('/categories/' + row.id, { isActive: !row.isActive }, 'PATCH');
@@ -760,8 +771,13 @@ function Opportunities({ call }: { call: AdminCall }) {
                         <td><strong>{row.title}</strong></td>
                         <td><span className="pa-pill pa-pill-navy">{row.type}</span></td>
                         <td>
-                          <button type="button" className="pa-btn-secondary pa-btn-sm" onClick={() => setSelection(row.id)}>
-                            View applicants
+                          <button
+                            type="button"
+                            className="pa-btn-secondary pa-btn-sm"
+                            aria-label={'View applicants for ' + row.title}
+                            onClick={() => setSelection(row.id)}
+                          >
+                            Applicants
                           </button>
                         </td>
                       </tr>
@@ -1040,7 +1056,13 @@ function Sponsorships({ call, sponsorshipId }: { call: AdminCall; sponsorshipId?
                             <option>COMPLETED</option>
                           </select>
                         </label>
-                        <button disabled={work.busy} className="pa-btn-secondary pa-btn-sm">Save candidate status</button>
+                        <button
+                          disabled={work.busy}
+                          className="pa-btn-secondary pa-btn-sm"
+                          aria-label={'Save status for ' + (row.displayName ?? row.email)}
+                        >
+                          Save
+                        </button>
                       </div>
                     </form>
                   ))}
