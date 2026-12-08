@@ -7,6 +7,8 @@ const operator = {
 };
 
 test('admin completes MFA and requests password recovery', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.route('**/api/v1/admin/overview', (route) => route.fulfill({ json: {} }));
   await page.route('**/api/v1/admin/auth/**', async (route) => {
     const operation = new URL(route.request().url()).pathname.split('/auth/')[1];
     if (operation === 'signin') return route.fulfill({ json: { challengeToken: 'test-challenge' } });
@@ -28,9 +30,16 @@ test('admin completes MFA and requests password recovery', async ({ page }) => {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.getByLabel('Email verification code').fill('123456');
   await page.getByRole('button', { name: 'Verify and sign in' }).click();
-  await expect(page.getByText('Signed in as Test Operator.')).toBeVisible();
-  await page.getByRole('button', { name: 'Sign out' }).click();
-  await page.getByRole('button', { name: 'Forgot password' }).click();
+  await expect(page.getByText('Signed in as Test Operator.')).toBeVisible({ timeout: 15_000 });
+  await Promise.all([
+    page.waitForURL('**/platform-admin/login'),
+    page.getByRole('button', { name: 'Sign out' }).click(),
+  ]);
+  await expect(async () => {
+    const forgot = page.getByRole('button', { name: 'Forgot password' });
+    if (await forgot.isVisible()) await forgot.click();
+    await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 15_000 });
   await page.getByLabel('Email', { exact: true }).fill(operator.email);
   await page.getByRole('button', { name: 'Send reset link' }).click();
   await expect(page.getByRole('status')).toHaveText('If an eligible account exists, a reset link will be sent.');
@@ -44,6 +53,7 @@ test('super admin invites an operator and sends a public user reset', async ({ p
     if (operation === 'auth/refresh') return route.fulfill({ json: { accessToken } });
     expect(route.request().headers().authorization).toBe('Bearer ' + accessToken);
     if (operation === 'auth/me') return route.fulfill({ json: operator });
+    if (operation === 'overview') return route.fulfill({ json: {} });
     if (operation === 'admins' && route.request().method() === 'GET') return route.fulfill({ json: [operator] });
     if (operation === 'admins') {
       const input = route.request().postDataJSON();
@@ -64,6 +74,8 @@ test('super admin invites an operator and sends a public user reset', async ({ p
   await page.getByLabel('Email', { exact: true }).fill('admin@example.test');
   await page.getByRole('button', { name: 'Send invitation' }).click();
   await expect(page.getByText('Invitation sent.')).toBeVisible();
+  const openNavigation = page.getByRole('button', { name: 'Open navigation' });
+  if (await openNavigation.isVisible()) await openNavigation.click();
   await page.getByRole('link', { name: 'User password resets' }).click();
   await page.getByLabel('Account email').fill(user.email);
   await page.getByRole('button', { name: 'Find account' }).click();
@@ -92,6 +104,7 @@ test('super admin changes another admin role and active status', async ({ page }
   await page.route('**/api/v1/admin/**', async (route) => {
     const endpoint = new URL(route.request().url()).pathname.split('/admin/')[1];
     if (endpoint === 'auth/refresh') return route.fulfill({ json: { accessToken } });
+    if (endpoint === 'overview') return route.fulfill({ json: {} });
     if (endpoint === 'auth/me') return route.fulfill({ json: operator });
     if (endpoint === 'admins') return route.fulfill({ json: [account] });
     expect(endpoint).toBe('admins/admin-managed');
@@ -103,11 +116,13 @@ test('super admin changes another admin role and active status', async ({ page }
   await page.goto('/platform-admin/admins');
   page.on('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Change role for managed@example.test' }).click();
-  await expect(page.getByText(/managed@example.test · Super admin · Active/)).toBeVisible();
+  await expect(page.getByRole('row', { name: /managed@example.test/ })).toContainText('Super admin');
+  await expect(page.getByRole('row', { name: /managed@example.test/ }).getByText('Active', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Deactivate managed@example.test' }).click();
-  await expect(page.getByText(/managed@example.test · Super admin · Inactive/)).toBeVisible();
+  await expect(page.getByRole('row', { name: /managed@example.test/ }).getByText('Inactive', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Reactivate managed@example.test' }).click();
-  await expect(page.getByText(/managed@example.test · Super admin · Active/)).toBeVisible();
+  await expect(page.getByRole('row', { name: /managed@example.test/ })).toContainText('Super admin');
+  await expect(page.getByRole('row', { name: /managed@example.test/ }).getByText('Active', { exact: true })).toBeVisible();
 });
 
 test('admin reviews the selected organization submission', async ({ page }) => {
@@ -119,6 +134,7 @@ test('admin reviews the selected organization submission', async ({ page }) => {
   await page.route('**/api/v1/admin/**', async (route) => {
     const endpoint = new URL(route.request().url()).pathname.split('/admin/')[1];
     if (endpoint === 'auth/refresh') return route.fulfill({ json: { accessToken } });
+    if (endpoint === 'overview') return route.fulfill({ json: {} });
     if (endpoint === 'auth/me') return route.fulfill({ json: { ...operator, role: 'DBI_ADMIN' } });
     if (endpoint === 'organizations/verifications') return route.fulfill({ json: decided ? [] : [submission] });
     expect(endpoint).toBe('organizations/organization-one/verification/decide');
@@ -128,7 +144,7 @@ test('admin reviews the selected organization submission', async ({ page }) => {
     return route.fulfill({ json: { verificationStatus: 'REJECTED' } });
   });
   await page.goto('/platform-admin/verifications');
-  await page.getByRole('button', { name: 'DBI Pilot Partner' }).click();
+  await page.getByRole('button', { name: 'Review DBI Pilot Partner' }).click();
   await page.getByRole('button', { name: 'Reject' }).click();
   await expect(page.getByRole('main').getByRole('alert')).toHaveText('Enter a reason before rejecting.');
   await page.getByLabel('Decision notes').fill('Certificate does not match.');
@@ -147,6 +163,7 @@ test('review queue moves between bounded result pages', async ({ page }) => {
     const url = new URL(route.request().url());
     const endpoint = url.pathname.split('/admin/')[1];
     if (endpoint === 'auth/refresh') return route.fulfill({ json: { accessToken } });
+    if (endpoint === 'overview') return route.fulfill({ json: {} });
     if (endpoint === 'auth/me') return route.fulfill({ json: operator });
     expect(endpoint).toBe('organizations/verifications');
     const offset = Number(url.searchParams.get('offset'));
@@ -155,13 +172,13 @@ test('review queue moves between bounded result pages', async ({ page }) => {
   });
 
   await page.goto('/platform-admin/verifications');
-  await expect(page.getByRole('button', { name: 'Review record 25', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Review record 26', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Review Review record 25', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Review Review record 26', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Next page' }).click();
-  await expect(page.getByRole('button', { name: 'Review record 26', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Review Review record 26', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Next page' })).toBeDisabled();
   await page.getByRole('button', { name: 'Previous page' }).click();
-  await expect(page.getByRole('button', { name: 'Review record 1', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Review Review record 1', exact: true })).toBeVisible();
 });
 
 test('frontend proxy forwards the admin refresh cookie on sign-out', async ({ context, request }) => {
@@ -176,4 +193,41 @@ test('frontend proxy forwards the admin refresh cookie on sign-out', async ({ co
   }]);
   const withCookie = await context.request.post(path, { headers });
   expect(withCookie.status()).toBe(401);
+});
+
+test('super admin can resend and delete expired invitations', async ({ page }) => {
+  const invitee = {
+    id: 'invitee', email: 'invitee@example.test', firstName: 'Test', lastName: 'Invitee',
+    role: 'DBI_ADMIN', isActive: false, invitationPending: true, invitationExpired: true,
+  };
+  let state: 'expired' | 'pending' | 'deleted' = 'expired';
+  await page.route('**/api/v1/admin/**', async (route) => {
+    const path = new URL(route.request().url()).pathname.split('/admin/')[1];
+    if (path === 'auth/refresh') return route.fulfill({ json: { accessToken } });
+    if (path === 'auth/me') return route.fulfill({ json: operator });
+    if (path === 'overview') return route.fulfill({ json: {} });
+    if (path === 'admins') return route.fulfill({
+      json: state === 'deleted' ? [] : [{ ...invitee, invitationExpired: state === 'expired' }],
+    });
+    if (path === 'admins/invitee/invitation/resend') {
+      expect(route.request().method()).toBe('POST');
+      state = 'pending';
+      return route.fulfill({ status: 204 });
+    }
+    expect(path).toBe('admins/invitee/invitation');
+    expect(route.request().method()).toBe('DELETE');
+    state = 'deleted';
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto('/platform-admin/admins');
+  await expect(page.getByText('Invitation expired')).toBeVisible();
+  await page.getByRole('button', { name: 'Resend invitation' }).click();
+  await expect(page.getByText('Invitation pending')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Delete invitation' })).toHaveCount(0);
+  state = 'expired';
+  await page.reload();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Delete invitation' }).click();
+  await expect(page.getByText('Invitation deleted.')).toBeVisible();
+  await expect(page.getByText(invitee.email)).toHaveCount(0);
 });

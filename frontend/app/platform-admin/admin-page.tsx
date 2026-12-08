@@ -34,7 +34,7 @@ type Profile = {
   lastName: string;
   role: 'DBI_ADMIN' | 'SUPER_ADMIN';
   isActive: boolean;
-  invitationPending?: boolean;
+  invitationPending?: boolean; invitationExpired?: boolean; invitationExpiresAt?: string | null;
 };
 type PublicUser = { id: string; email: string; accountType: string };
 type OverviewCounts = Record<string, number>;
@@ -46,7 +46,7 @@ const pageMeta: Record<Exclude<Page, PublicPage>, { title: string; subtitle: str
   home: { title: 'Dashboard Overview', subtitle: 'Real-time operational metrics across DBI & Digital Stem League', group: 'Operations' },
   verifications: { title: 'Organization Verifications', subtitle: 'Review CAC registrations and unlock verified organization workspaces', group: 'Operations' },
   rpl: { title: 'RPL Verifications', subtitle: 'Validate candidate certificates and promote verified Passport skills', group: 'Operations' },
-  categories: { title: 'Training Categories', subtitle: 'Organize Telecomms, Tech, and ICT skill domains across courses and jobs', group: 'Operations' },
+  categories: { title: 'Training Categories', subtitle: 'Organize Telecoms, Tech, and ICT skill domains across courses and jobs', group: 'Operations' },
   programs: { title: 'Programs & Cohorts', subtitle: 'Create Digital Stem League courses and schedule regional cohorts', group: 'Operations' },
   sponsorships: { title: 'Direct Sponsorships', subtitle: 'Confirm sponsor payments, manage funded candidates, and track impact', group: 'Operations' },
   opportunities: { title: 'Platform Opportunities', subtitle: 'Post jobs, internships, or sponsored seats and review consenting applicants', group: 'Operations' },
@@ -240,6 +240,31 @@ function AdminAccounts({ call, operatorId }: { call: AdminCall; operatorId: stri
   const accounts = useAdminList<Profile>(call, '/admins');
   const action = useAction();
 
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const nextExpiry = accounts.data?.reduce((next, account) => {
+      const expiry = account.invitationExpiresAt ? Date.parse(account.invitationExpiresAt) : 0;
+      return expiry > now ? Math.min(next, expiry) : next;
+    }, Infinity);
+    if (nextExpiry === undefined || !Number.isFinite(nextExpiry)) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, nextExpiry - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [accounts.data, now]);
+
+  function invitationAction(account: Profile, operation: 'resend' | 'delete') {
+    if (operation === 'delete' && !window.confirm('Delete the expired invitation for ' + account.email + '?')) return;
+    void action.run(async () => {
+      const path = '/admins/' + account.id + '/invitation';
+      if (operation === 'resend') {
+        await call(path + '/resend', {});
+      } else {
+        await call(path, undefined, 'DELETE');
+      }
+      await accounts.reload();
+      action.setStatus(operation === 'resend' ? 'Invitation resent.' : 'Invitation deleted.');
+    });
+  }
+
   function invite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -297,7 +322,10 @@ function AdminAccounts({ call, operatorId }: { call: AdminCall; operatorId: stri
                   </tr>
                 </thead>
                 <tbody>
-                  {accounts.data.map((account) => (
+                  {accounts.data.map((account) => {
+                    const expired = account.invitationExpired ||
+                      Boolean(account.invitationExpiresAt && Date.parse(account.invitationExpiresAt) <= now);
+                    return (
                     <tr key={account.id}>
                       <td>
                         <strong>{account.firstName} {account.lastName}</strong>
@@ -310,7 +338,9 @@ function AdminAccounts({ call, operatorId }: { call: AdminCall; operatorId: stri
                       </td>
                       <td>
                         {account.invitationPending ? (
-                          <span className="pa-pill pa-pill-gold">Invitation pending</span>
+                          <span className={expired ? 'pa-pill pa-pill-danger' : 'pa-pill pa-pill-gold'}>
+                            {expired ? 'Invitation expired' : 'Invitation pending'}
+                          </span>
                         ) : (
                           <span className={account.isActive ? 'pa-pill pa-pill-mint' : 'pa-pill pa-pill-danger'}>
                             {account.isActive ? 'Active' : 'Inactive'}
@@ -318,6 +348,14 @@ function AdminAccounts({ call, operatorId }: { call: AdminCall; operatorId: stri
                         )}
                       </td>
                       <td>
+                        {account.invitationPending && expired && (
+                          <div className="actions">
+                            <button type="button" className="pa-btn-secondary pa-btn-sm" disabled={action.pending}
+                              onClick={() => invitationAction(account, 'resend')}>Resend invitation</button>
+                            <button type="button" className="pa-btn-danger pa-btn-sm" disabled={action.pending}
+                              onClick={() => invitationAction(account, 'delete')}>Delete invitation</button>
+                          </div>
+                        )}
                         {!account.invitationPending && (
                           <div className="actions">
                             <button
@@ -363,7 +401,8 @@ function AdminAccounts({ call, operatorId }: { call: AdminCall; operatorId: stri
                         )}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

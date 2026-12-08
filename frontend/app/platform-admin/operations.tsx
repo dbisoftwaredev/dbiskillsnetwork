@@ -381,7 +381,7 @@ function Categories({ call }: { call: AdminCall }) {
       <div className="pa-page-head">
         <div>
           <h1>Categories</h1>
-          <p className="pa-page-sub">Manage Telecomms, Tech, and ICT skill categories used across courses and opportunities.</p>
+          <p className="pa-page-sub">Manage Telecoms, Tech, and ICT skill categories used across courses and opportunities.</p>
         </div>
       </div>
 
@@ -424,7 +424,7 @@ function Categories({ call }: { call: AdminCall }) {
                         <strong>{row.name}</strong>
                         <div className="pa-meta">{row.description}</div>
                       </td>
-                      <td><span className="pa-pill pa-pill-navy">{row.sector}</span></td>
+                      <td><span className="pa-pill pa-pill-navy">{row.sector === 'TELECOMMS' ? 'Telecoms' : row.sector}</span></td>
                       <td>
                         <span className={row.isActive ? 'pa-pill pa-pill-teal' : 'pa-pill pa-pill-danger'}>
                           {row.isActive ? 'Active' : 'Inactive'}

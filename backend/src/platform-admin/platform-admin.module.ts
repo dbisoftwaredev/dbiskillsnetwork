@@ -1,5 +1,5 @@
 import { AdminPageQuery } from './admin-page.dto';
-import { Body, CanActivate, Controller, ExecutionContext, ForbiddenException, Get, Header, HttpCode, DefaultValuePipe, ParseIntPipe, Injectable, Module, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
+import { Body, CanActivate, Controller, Delete, ExecutionContext, ForbiddenException, Get, Header, HttpCode, DefaultValuePipe, ParseIntPipe, Injectable, Module, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { ApiBearerAuth, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -206,6 +206,20 @@ class AdminAccountsController {
   @Header('Cache-Control', 'private, no-store')
   updateAdmin(@Req() req: AdminRequest, @Param('id', ParseUUIDPipe) id: string, @Body() input: UpdatePlatformAdminDto) {
     return this.service.updateAccount(req.admin.id, id, input);
+  }
+
+  @Post('admins/:id/invitation/resend')
+  @HttpCode(204)
+  @Throttle(limited)
+  resendInvitation(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.service.manageExpiredInvitation(request.admin.id, id, 'resend');
+  }
+
+  @Delete('admins/:id/invitation')
+  @HttpCode(204)
+  @Throttle(limited)
+  deleteInvitation(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.service.manageExpiredInvitation(request.admin.id, id, 'delete');
   }
 
   @Post('admins/:id/password-reset')

@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, Injectable, ServiceUnavailableException, HttpException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { and, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, sql } from 'drizzle-orm';
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { argon2id, hash, verify } from 'argon2';
 import { AuthEmailService } from '../auth/email.service';
@@ -8,6 +8,7 @@ import { readConfig } from '../config';
 import { DatabaseService } from '../database';
 import { auditLogs, platformAdminChallenges as challenges, platformAdmins as admins, platformAdminSessions as sessions, platformAdminUsedRefreshTokens as usedRefreshTokens } from '../schema';
 
+const invitationTtlMs = 3_600_000;
 const token = () => randomBytes(32).toString('base64url');
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const after = (ms: number) => new Date(Date.now() + ms);
@@ -222,27 +223,70 @@ export class PlatformAdminService {
   async list(offset = 0, limit = 100) {
     const accounts = await this.db.select({
       account: admins,
-      invitationPending: sql<boolean>`exists (
-        select 1 from ${challenges} where ${challenges.adminId} = ${admins.id} and ${challenges.purpose} = 'SETUP'
+      invitationExpiresAt: sql<string | null>`(
+        select max(${challenges.expiresAt})::text from ${challenges}
+        where ${challenges.adminId} = ${admins.id} and ${challenges.purpose} = 'SETUP'
       )`,
     }).from(admins).orderBy(admins.email).limit(limit).offset(offset);
-    return accounts.map(({ account, invitationPending }) => ({ ...adminProfile(account), invitationPending }));
+    return accounts.map(({ account, invitationExpiresAt }) => ({
+      ...adminProfile(account),
+      invitationPending: invitationExpiresAt !== null && !account.isActive,
+      invitationExpired: invitationExpiresAt !== null && !account.isActive && new Date(invitationExpiresAt) <= new Date(),
+      invitationExpiresAt: invitationExpiresAt ? new Date(invitationExpiresAt).toISOString() : null,
+    }));
   }
 
   async invite(actor: AdminAccount, input: Pick<AdminAccount, 'email' | 'firstName' | 'lastName' | 'role'>) {
     const email = input.email.trim().toLowerCase();
-    const [created] = await this.db.insert(admins).values({
-      ...input, email, isActive: false, passwordHash: await hash(token(), { type: argon2id }),
-    }).onConflictDoNothing().returning();
-    if (!created) throw new ConflictException('An admin with this email already exists');
-    try {
-      await this.issueChallenge(created, 'SETUP', (raw) => this.email.sendPlatformAdminLink(email, raw, 'setup'));
-    } catch (error) {
-      await this.db.delete(admins).where(and(eq(admins.id, created.id), eq(admins.isActive, false)));
-      throw error;
-    }
-    await this.record(actor.id, 'PLATFORM_ADMIN_INVITED', created.id);
-    return { ...adminProfile(created), invitationPending: true };
+    const passwordHash = await hash(token(), { type: argon2id });
+    return this.db.transaction(async (tx) => {
+      const [created] = await tx.insert(admins).values({
+        ...input, email, isActive: false, passwordHash,
+      }).onConflictDoNothing().returning();
+      if (!created) throw new ConflictException('An admin with this email already exists');
+      const expiresAt = await this.sendInvitation(tx, created, actor.id, 'PLATFORM_ADMIN_INVITED');
+      return { ...adminProfile(created), invitationPending: true, invitationExpired: false, invitationExpiresAt: expiresAt.toISOString() };
+    });
+  }
+
+  async manageExpiredInvitation(actorId: string, id: string, operation: 'resend' | 'delete') {
+    await this.db.transaction(async (tx) => {
+      const [account] = await tx.select().from(admins).where(eq(admins.id, id)).for('update');
+      if (!account) throw new NotFoundException('Admin invitation not found');
+      const [actor] = await tx.select().from(admins).where(eq(admins.id, actorId));
+      if (!actor?.isActive || !actor.mfaEnabled || actor.role !== 'SUPER_ADMIN') {
+        throw new ForbiddenException('Super admin role required');
+      }
+      const setup = and(eq(challenges.adminId, id), eq(challenges.purpose, 'SETUP'));
+      const [invitation] = await tx.select().from(challenges).where(setup).orderBy(desc(challenges.expiresAt)).limit(1);
+      if (account.isActive || !invitation || invitation.expiresAt > new Date()) {
+        throw new ConflictException('Only expired invitations for inactive invitees can be changed');
+      }
+
+      if (operation === 'resend') {
+        await tx.delete(challenges).where(setup);
+        await this.sendInvitation(tx, account, actorId, 'PLATFORM_ADMIN_INVITATION_RESENT');
+        return;
+      }
+      await tx.delete(challenges).where(eq(challenges.adminId, id));
+      await tx.delete(admins).where(eq(admins.id, id));
+      await tx.insert(auditLogs).values({
+        actorAdminId: actorId, action: 'PLATFORM_ADMIN_INVITATION_DELETED', targetType: 'PLATFORM_ADMIN', targetId: id,
+      });
+    });
+  }
+
+  private async sendInvitation(
+    tx: Pick<DatabaseService['db'], 'insert'>, account: AdminAccount, actorId: string, action: string,
+  ) {
+    const raw = token();
+    const expiresAt = after(invitationTtlMs);
+    await tx.insert(challenges).values({
+      tokenHash: digest(raw), adminId: account.id, purpose: 'SETUP', expiresAt,
+    });
+    await tx.insert(auditLogs).values({ actorAdminId: actorId, action, targetType: 'PLATFORM_ADMIN', targetId: account.id });
+    await this.email.sendPlatformAdminInvitation(account.email, raw, account.firstName, account.role);
+    return expiresAt;
   }
 
   async updateAccount(actorId: string, id: string, input: Partial<Pick<AdminAccount, 'role' | 'isActive'>>) {
