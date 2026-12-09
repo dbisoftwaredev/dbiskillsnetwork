@@ -318,7 +318,7 @@ export const skillVerificationSourceEnum = pgEnum('skill_verification_source', [
   'SKILLVERIFY_ASSESSMENT',
   'RPL_CERTIFICATION',
 ]);
-export const rplDecisionEnum = pgEnum('rpl_decision', ['PENDING', 'APPROVED', 'REJECTED']);
+export const rplDecisionEnum = pgEnum('rpl_decision', ['PENDING', 'APPROVED', 'REJECTED', 'EVIDENCE_REQUIRED', 'REVOKED']);
 
 export const taxonomyDomains = pgTable('taxonomy_domains', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -407,6 +407,7 @@ export const credentialWalletItems = pgTable('credential_wallet_items', {
   expiryDate: varchar('expiry_date', { length: 20 }),
   mappedSkillIds: jsonb('mapped_skill_ids').$type<string[]>().notNull(),
   rplRequested: boolean('rpl_requested').default(true).notNull(),
+  publicVisible: boolean('public_visible').default(false).notNull(),
   rplStatus: rplDecisionEnum('rpl_status').default('PENDING').notNull(),
   decidedByUserId: uuid('decided_by_user_id').references(() => users.id, { onDelete: 'set null' }),
   decidedByAdminId: uuid('decided_by_admin_id').references(() => platformAdmins.id),
@@ -441,7 +442,7 @@ export const passportSkills = pgTable('passport_skills', {
 
 export const categorySectorEnum = pgEnum('category_sector', ['TELECOMMS', 'TECH', 'ICT']);
 export const cohortStatusEnum = pgEnum('cohort_status', ['UPCOMING', 'ACTIVE', 'COMPLETED']);
-export const enrollmentStatusEnum = pgEnum('enrollment_status', ['ENROLLED', 'IN_PROGRESS', 'COMPLETED']);
+export const enrollmentStatusEnum = pgEnum('enrollment_status', ['ENROLLED', 'IN_PROGRESS', 'COMPLETED', 'PENDING_APPROVAL', 'UNDER_REVIEW', 'WAITLISTED', 'REJECTED', 'WITHDRAWN', 'CANCELLED']);
 export const opportunityTypeEnum = pgEnum('opportunity_type', ['JOB', 'INTERNSHIP', 'APPRENTICESHIP', 'SPONSORED_SEAT']);
 export const sponsorshipStatusEnum = pgEnum('sponsorship_status', ['PLEDGED', 'CONFIRMED_BY_DBI', 'ACTIVE', 'COMPLETED']);
 
@@ -494,6 +495,9 @@ export const programCohorts = pgTable('program_cohorts', {
   state: varchar('state', { length: 80 }).notNull(),
   lga: varchar('lga', { length: 120 }).notNull(),
   venue: varchar('venue', { length: 200 }),
+  enrollmentOpensAt: timestamp('enrollment_opens_at', { withTimezone: true }),
+  enrollmentClosesAt: timestamp('enrollment_closes_at', { withTimezone: true }),
+  eligibility: varchar('eligibility', { length: 1000 }),
   capacity: smallint('capacity').default(50).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
@@ -511,6 +515,8 @@ export const opportunities = pgTable('opportunities', {
   type: opportunityTypeEnum('type').default('JOB').notNull(),
   state: varchar('state', { length: 80 }),
   lga: varchar('lga', { length: 120 }),
+  eligibility: varchar('eligibility', { length: 1000 }),
+  allowReapplication: boolean('allow_reapplication').default(false).notNull(),
   remote: boolean('remote').default(false).notNull(),
   isActive: boolean('is_active').default(true).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -533,12 +539,16 @@ export const opportunityApplications = pgTable('opportunity_applications', {
   id: uuid('id').defaultRandom().primaryKey(),
   opportunityId: uuid('opportunity_id').notNull().references(() => opportunities.id, { onDelete: 'cascade' }),
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  attempt: integer('attempt').default(1).notNull(),
+  response: varchar('response', { length: 1000 }),
+  applicantReply: varchar('applicant_reply', { length: 1000 }),
+  internalNotes: varchar('internal_notes', { length: 1000 }),
   disclosureConsent: boolean('disclosure_consent').default(true).notNull(),
   note: varchar('note', { length: 500 }),
   status: varchar('status', { length: 32 }).default('SUBMITTED').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
-  uniqueIndex('opportunity_applications_unique').on(table.opportunityId, table.userId),
+  uniqueIndex('opportunity_applications_attempt_unique').on(table.opportunityId, table.userId, table.attempt),
   index('opportunity_applications_user_idx').on(table.userId),
 ]);
 
@@ -586,6 +596,9 @@ export const programEnrollments = pgTable('program_enrollments', {
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   sponsorshipId: uuid('sponsorship_id').references(() => sponsorships.id, { onDelete: 'set null' }),
   status: enrollmentStatusEnum('status').default('ENROLLED').notNull(),
+  decisionReason: varchar('decision_reason', { length: 1000 }),
+  attendanceInstructions: varchar('attendance_instructions', { length: 1000 }),
+  externalLink: varchar('external_link', { length: 500 }),
   ageBand: varchar('age_band', { length: 24 }),
   notes: varchar('notes', { length: 500 }),
   enrolledAt: timestamp('enrolled_at', { withTimezone: true }).defaultNow().notNull(),
@@ -596,7 +609,33 @@ export const programEnrollments = pgTable('program_enrollments', {
   index('program_enrollments_sponsorship_idx').on(table.sponsorshipId),
 ]);
 
+export const talentProfileEntries = pgTable('talent_profile_entries', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  kind: varchar('kind', { length: 24 }).notNull(),
+  title: varchar('title', { length: 160 }).notNull(),
+  organization: varchar('organization', { length: 160 }),
+  description: varchar('description', { length: 1000 }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('talent_profile_entries_user_idx').on(table.userId, table.createdAt),
+]);
+
+export const workflowNotifications = pgTable('workflow_notifications', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  resource: varchar('resource', { length: 32 }).notNull(),
+  resourceId: uuid('resource_id').notNull(),
+  status: varchar('status', { length: 32 }).notNull(),
+  message: varchar('message', { length: 1000 }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('workflow_notifications_user_idx').on(table.userId, table.createdAt),
+]);
+
 export const schema = {
+  workflowNotifications,
+  talentProfileEntries,
   platformAdmins,
   platformAdminChallenges,
   platformAdminSessions,

@@ -22,7 +22,7 @@ export async function TalentDashboard({ me, token }: { me: Me; token: string }) 
       {problem ? <Alert>Some of your dashboard couldn’t load just now. {problem} <a href="/talent">Try again</a></Alert> : null}
 
       <div className="tw-in" style={{ ['--d' as string]: '80ms' }}>
-        <RoadmapHero role={role} programs={programs.ok ? programs.data.programs : []} enrolledCohorts={enrolled.cohorts} enrolledPrograms={enrolled.programs}
+        <RoadmapHero role={role} programs={programs.ok ? programs.data.programs : []} enrolledCohorts={enrolled.cohorts} enrolledPrograms={enrolled.programs} details={enrolled.details}
           verifiedCount={claimCounts(claims).VERIFIED} />
       </div>
 

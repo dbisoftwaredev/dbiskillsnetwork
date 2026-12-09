@@ -497,7 +497,7 @@ test.describe('talent workspace reads and writes the API', () => {
     return response.json();
   }
 
-  test('courses come from GET /programs; enrolling posts to the cohort and stays enrolled', async ({ page }) => {
+  test('courses come from GET /programs; a request posts to the cohort and stays pending', async ({ page }) => {
     await signIn(page, address('ready'), '/talent/courses');
     await expect(page.getByRole('status').filter({ hasText: /courses?$/ })).toHaveText('2 courses');
     const cards = page.locator('.dw-course');
@@ -505,32 +505,32 @@ test.describe('talent workspace reads and writes the API', () => {
     await expect(cards.first().getByText('On your roadmap')).toBeVisible();
     await expect(cards.first().getByText('Foundation · 1 Dec 2026 – 26 Jan 2027 · Under way')).toBeVisible();
 
-    const [enrolled] = await Promise.all([reply(page, 'POST', `/talent/courses/${DATA_COHORT}/enroll`), cards.first().getByRole('button', { name: 'Enrol now' }).click()]);
+    const [enrolled] = await Promise.all([reply(page, 'POST', `/talent/courses/${DATA_COHORT}/enroll`), cards.first().getByRole('button', { name: 'Request enrollment' }).click()]);
     expect(enrolled.status()).toBe(200);
     expect(enrolled.request().postDataJSON()).toEqual({});
-    await expect(cards.first().getByText('Enrolled')).toBeVisible();
+    await expect(cards.first().getByText('Pending approval')).toBeVisible();
 
     await open(page, '/talent/courses');
-    await expect(page.locator('.dw-course').first().getByText('Enrolled')).toBeVisible();
+    await expect(page.locator('.dw-course').first().getByText('Pending approval')).toBeVisible();
     await page.getByRole('radio', { name: 'Fibre Optics & Transmission' }).click();
     await expect(page.locator('.dw-course')).toHaveCount(1);
-    await expect(page.getByRole('button', { name: 'Join the next cohort' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Request enrollment' })).toBeVisible();
   });
 
-  test('home and the roadmap recommend the course that fits, and show progress once joined', async ({ page }) => {
+  test('home and the roadmap recommend the course that fits, and keep requested courses out of confirmed progress', async ({ page }) => {
     await signIn(page, address('ready'));
     const hero = page.locator('section[aria-labelledby="roadmap-heading"]');
     await expect(hero.getByText('Data Analytics Bootcamp')).toBeVisible();
     await expect(page.getByText('0 of 0 verified')).toBeVisible();
-    const [enrolled] = await Promise.all([reply(page, 'POST', `/talent/courses/${DATA_COHORT}/enroll`), hero.getByRole('button', { name: 'Enrol now' }).click()]);
+    const [enrolled] = await Promise.all([reply(page, 'POST', `/talent/courses/${DATA_COHORT}/enroll`), hero.getByRole('button', { name: 'Request enrollment' }).click()]);
     expect(enrolled.status()).toBe(200);
     await expect(hero.getByRole('heading', { level: 2 })).toHaveText('Your path to Data Analyst');
-    await expect(hero.getByText('Get verified')).toBeVisible(); // the next stage, after re-reading /talent/courses/me
+    await expect(hero.getByText('Pending approval')).toBeVisible();
 
     await open(page, '/talent/roadmap');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Become a Data Analyst');
-    await expect(page.getByText('1 of 1')).toBeVisible();
-    await expect(page.locator('#stage-learn-1').getByText('Enrolled')).toBeVisible();
+    await expect(page.getByText('0 of 1')).toBeVisible();
+    await expect(page.locator('#stage-learn-1').getByText('Pending approval')).toBeVisible();
   });
 
   test('skills and certificates: added, uploaded, reviewed, removed, and only verified ones are public', async ({ page, browser }) => {
