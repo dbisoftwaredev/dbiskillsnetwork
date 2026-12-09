@@ -798,6 +798,15 @@
 .dw .cr-act { display: flex; align-items: center; justify-content: flex-end; gap: 14px; }
 .dw .cr-act .ui-button { min-height: 40px; padding: 0 14px; font-size: var(--dw-small); white-space: nowrap; }
 .dw .cr-empty { padding: 28px; }
+.dw .cr-skills { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px 24px; max-height: 340px; overflow: auto; padding: 16px; border: 1px solid var(--line-strong); border-radius: 12px; background: #fff; }
+.dw .cr-skills legend { float: left; width: 100%; grid-column: 1 / -1; font-weight: 600; }
+.dw .cr-skills > .ui-hint, .dw .cr-skills > .ui-error { grid-column: 1 / -1; }
+.dw .cr-skills.has-error { border-color: #b3261e; }
+.dw .cr-skill-group { display: grid; gap: 8px; align-content: start; }
+.dw .dw-two.is-even { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.dw .dw-visibility { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.dw .dw-visibility > .ui-alert { grid-column: 1 / -1; }
+@media (max-width: 720px) { .dw .dw-visibility, .dw .dw-two.is-even { grid-template-columns: 1fr; } }
 .dw .cr-how { background: #fff; border: 1px solid var(--line); border-radius: 16px; }
 .dw .cr-how summary { cursor: pointer; padding: 18px 28px; font-weight: 600; }
 .dw .cr-how .dw-routes { padding: 4px 28px 24px; gap: 32px; }

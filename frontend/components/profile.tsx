@@ -4,9 +4,7 @@ import { publicClaims, type Claim, type ClaimType } from '../lib/journey';
 
 // Section names follow the professional-profile convention people already know how to read.
 const SECTIONS: { type: ClaimType; title: string }[] = [
-  { type: 'ROLE', title: 'Experience' },
   { type: 'CERTIFICATION', title: 'Licenses & certifications' },
-  { type: 'ACHIEVEMENT', title: 'Honors & achievements' },
 ];
 
 const Seal = ({ size = 13 }: { size?: number }) => <span className="pp-seal" aria-hidden="true"><Icon name="check" size={size} /></span>;
@@ -21,8 +19,8 @@ export function ProfileCard({ name, headline, location, claims, initials, handle
   const verified = publicClaims(claims);
   const skills = verified.filter((c) => c.type === 'SKILL');
   const count = (type: ClaimType) => verified.filter((c) => c.type === type).length;
-  // Like the current employer and school beside a name: the most recent verified role and certificate.
-  const orgs = (['ROLE', 'CERTIFICATION'] as const).map((type) => verified.find((c) => c.type === type && c.issuer)).filter((c): c is Claim => Boolean(c));
+  // Like the school beside a name: the most recent verified certificate's issuer.
+  const orgs = verified.filter((c) => c.type === 'CERTIFICATION' && c.issuer).slice(0, 1);
 
   return (
     <article className="pp">
@@ -49,7 +47,7 @@ export function ProfileCard({ name, headline, location, claims, initials, handle
           {verified.length === 0 ? (
             <section className="pp-card pp-empty"><div className="pp-card-body">
               <h2>Nothing verified yet</h2>
-              <p>This profile only shows information that has been checked. Verified skills, certificates and experience will appear here.</p>
+              <p>This profile only shows information that has been checked. Verified skills and certificates will appear here.</p>
             </div></section>
           ) : null}
 
@@ -95,12 +93,10 @@ export function ProfileCard({ name, headline, location, claims, initials, handle
           <section className="pp-card"><div className="pp-card-body">
             <span className="pp-shield"><Icon name="shield" size={24} /></span>
             <h2>Verified only</h2>
-            <p>Every skill, certificate and role on this page was checked before it was shown. Unverified claims are never displayed, and contact details are kept private.</p>
+            <p>Every skill and certificate on this page was checked before it was shown. Unverified claims are never displayed, and contact details are kept private.</p>
             <dl className="pp-facts">
-              <div><dt>Experience</dt><dd>{count('ROLE')}</dd></div>
-              <div><dt>Certifications</dt><dd>{count('CERTIFICATION')}</dd></div>
+              {count('CERTIFICATION') ? <div><dt>Certifications</dt><dd>{count('CERTIFICATION')}</dd></div> : null}
               <div><dt>Skills</dt><dd>{count('SKILL')}</dd></div>
-              <div><dt>Achievements</dt><dd>{count('ACHIEVEMENT')}</dd></div>
             </dl>
           </div></section>
           {handle ? (

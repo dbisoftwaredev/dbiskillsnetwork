@@ -69,67 +69,44 @@ New fields:
 
 The frontend `/geo/states` routes were removed on 2026-12-08. The form reads the backend list, which is also the list the API validates `stateOfOrigin`, `lgaOfOrigin` and `stateOfResidence` against. `frontend/lib/nigeria.ts` remains only as the local demo's copy.
 
-## 3. Needed: credentials and verification (`/talent/credentials`)
+## 3. Credentials (`/talent/credentials`): live since 2026-12-09
 
-Everything on this screen is stored in the browser today. A credential is a role, certification, skill or achievement that stays hidden until verified.
+The screen reads `GET /passport/me` (skills and certificates) and `GET /taxonomy/skills`, and writes with fetch():
 
-Flow the screen implements:
-- With a certificate: upload or link the certificate, pass a short quiz (3 questions, pass mark 2), then wait for a human review. Status goes `TEST_DUE` → `IN_REVIEW` → `VERIFIED`.
-- Without a certificate: pass a skills test (5 questions, pass mark 4). Status goes `TEST_DUE` → `VERIFIED`.
-- A failed attempt stays `TEST_DUE` with a note. Whether retries are limited is undecided.
+| Method | Path | Used for |
+| --- | --- | --- |
+| POST | `/passport/skills` | Add a declared skill: `{ skillId, evidenceNote? }` |
+| DELETE | `/passport/skills/:id` | Remove an unverified skill |
+| POST | `/storage/presign-upload` | `{ purpose: 'rpl-credential', filename, contentType, sizeBytes }`, then the browser PUTs the file to `uploadUrl` |
+| POST | `/passport/credentials` | `{ title, issuer, qualificationCode?, issueDate? (YYYY-MM), documentName, documentSha256, objectKey?, mappedSkillIds }` |
+| DELETE | `/passport/credentials/:id` | Remove a certificate that is not approved |
 
-| Method | Path | Status | Purpose |
-| --- | --- | --- | --- |
-| GET | `/passport/credentials` | Planned (PLAN-0002) | List my credentials with status |
-| POST | `/passport/credentials` | Planned (PLAN-0002) | Add one. Body: `type` (`ROLE` \| `CERTIFICATION` \| `SKILL` \| `ACHIEVEMENT`), `title`, `issuer`, `year`, `route` (`CERTIFICATE` \| `TEST`), `evidenceUrl?` |
-| DELETE | `/passport/credentials/:id` | Proposed | Remove one of my credentials |
-| POST | `/passport/credentials/:id/evidence` | Proposed | Attach the certificate file. See the storage note below |
-| POST | `/assessments/:id/start` | Planned (PLAN-0003) | Start the quiz or test for a credential; returns a session and its questions |
-| POST | `/assessments/sessions/:sessionId/answers` | Planned (PLAN-0003) | Save answers |
-| POST | `/assessments/sessions/:sessionId/submit` | Planned (PLAN-0003) | Submit for grading |
-| GET | `/assessments/sessions/:sessionId/result` | Planned (PLAN-0003) | Score, pass or fail, and the credential's new status |
-| GET | `/assessments` | Planned (PLAN-0003) | Available diagnostics |
-| POST | `/evaluator/sessions/:sessionId/grade`, `/finalize` | Planned (PLAN-0003) | The human check that moves `IN_REVIEW` to `VERIFIED` |
+Status on screen: a certificate is `PENDING` → "In review", `APPROVED` → "Verified", `REJECTED` → "Not verified" with the reason. A skill is "Verified" when its `evidenceTier` is `VERIFIED`, "In review" while a pending certificate covers it, otherwise "Not verified".
 
-Each credential in a response needs: `id`, `type`, `title`, `issuer`, `year`, `status`, `route`, `verifiedBy` (when verified), `note` (when a test was failed), and which assessment to take next.
+Still needed:
+- **Bucket CORS.** The browser uploads straight to the presigned URL, so the `uploads` bucket must allow `PUT` with a `content-type` header from the frontend origins (staging and production). Not verified against the real bucket.
+- When `presign-upload` answers 503 (storage not configured) the certificate is still sent with its SHA-256 and no `objectKey`, so reviewers will have no file to open.
+- **Skills tests and quizzes (PLAN-0003).** The prototype's quiz and test routes were removed because no assessment endpoints exist. When `/assessments/*` ships, the "Not verified" state is where a test would be offered.
 
-Notes:
-- **Link between a credential and its assessment is missing from the plans.** The screen needs to know which assessment verifies a given credential. Either `POST /passport/credentials` returns an `assessmentId`, or add `POST /passport/credentials/:id/assessment` (Proposed).
-- **File upload conflicts with a Pilot rule.** `AGENTS.md` bars object storage (S3/MinIO) during the Pilot. Until that is decided, the certificate route can work with `evidenceUrl` only.
-- Correct answers must stay on the server. The frontend currently grades the quiz itself, which is only acceptable for the prototype.
+## 4. Public profile (`/league/:handle`) and sharing (`/talent/profile`): live since 2026-12-09
 
-## 4. Needed: public profile (`/league/:handle`) and sharing (`/talent/profile`)
+| Method | Path | Used for |
+| --- | --- | --- |
+| GET | `/passport/me` | Handle, visibility and what is verified (owner preview, Home card) |
+| PATCH | `/passport/visibility` | "Who can open your link": `PRIVATE` \| `EMPLOYERS_ONLY` \| `PUBLIC` |
+| GET | `/passport/public/:handle` | The public page, read on the server with the visitor's token when signed in. 403 shows "This profile is private"; 404 is a not-found page |
 
-The public page shows a sample profile today. It must only ever return verified records and no contact details.
+The handle now comes from the backend. The public response carries skills only, so an approved certificate shows on the public page through the skills it verified (with `verifiedLabel`), not as a certificate entry.
 
-| Method | Path | Status | Purpose |
-| --- | --- | --- | --- |
-| GET | `/passport/public/:handle` | Planned (PLAN-0002) | Public profile. No sign-in required |
-| GET | `/passport/me` | Planned (PLAN-0002) | My handle, visibility and records |
-| PATCH | `/passport/visibility` | Planned (PLAN-0002) | `PRIVATE` \| `EMPLOYERS_ONLY` \| `PUBLIC` |
-| POST | `/passport/share-links`, `/passport/share-links/:id/revoke` | Planned (PLAN-0002) | Share links |
-| POST, DELETE | `/passport/skills`, `/passport/skills/:id` | Planned (PLAN-0002) | Declared skills |
-| GET | `/taxonomy/skills` | Planned (PLAN-0002) | Skill search |
+## 5. Courses (`/talent/courses`) and roadmap (`/talent/roadmap`): live since 2026-12-09
 
-`GET /passport/public/:handle` needs to return: `handle`, `displayName`, `headline` (target role), `location` (state of residence only), and the verified credentials grouped by type with `title`, `issuer`, `year`, `verifiedBy`. A handle that is private or unknown should answer 404.
+| Method | Path | Used for |
+| --- | --- | --- |
+| GET | `/programs` | The catalogue: categories, level and cohorts |
+| GET | `/talent/courses/me` | Which cohorts I am enrolled in |
+| POST | `/talent/courses/:cohortId/enroll` | "Enrol now" (active cohort) or "Join the next cohort" (upcoming), body `{}` |
 
-The frontend currently builds the handle from the display name. The backend should own it and guarantee it is unique.
-
-## 5. Needed: roadmap (`/talent/roadmap`) and courses (`/talent/courses`)
-
-Both use sample data from `frontend/lib/journey.ts`. The roadmap has five stages built from the target role: three learning stages, then verify, then share.
-
-| Method | Path | Status | Purpose |
-| --- | --- | --- | --- |
-| GET | `/careergps/learning-path` | Planned (PLAN-0004) | Stages for my target role, each with its courses and state (`done` \| `current` \| `locked`) |
-| GET | `/learning/courses` | Planned (PLAN-0004) | Course catalogue. Filters used by the screen: pathway, search text |
-| GET | `/learning/enrolments` | Proposed | Courses I have enrolled in or applied to |
-| POST | `/learning/courses/:id/enrol` | Proposed | Open-entry courses |
-| POST | `/learning/courses/:id/apply` | Proposed | Selective courses |
-
-A course needs: `id`, `title`, `provider`, `pathway`, `level`, `hours`, `format`, `entry` (`ENROL` \| `APPLY`), `sponsored`, and my state (`none` \| `enrolled` \| `applied`).
-
-**Scope conflict to resolve:** these are PLAN-0004 (Track B, after the Pilot), and `AGENTS.md` says Track B features must not be pulled into Pilot branches. The screens exist as prototypes. Someone needs to decide whether a thin version ships in the Pilot or the screens stay on sample data until Track B.
+There is no roadmap endpoint. The roadmap is worked out in the frontend (`frontend/lib/journey.ts`): the target role picks a pathway, the courses whose category names match that pathway become up to three learning stages (in `/programs` order), then "Get verified" and "Get found". A stage is done once the person is enrolled in its course. If CareerGPS (PLAN-0004) later provides `/careergps/learning-path`, the screen should switch to it.
 
 ## 6. Needed: opportunities (`/talent/opportunities`, marked "Soon" in the menu)
 
@@ -151,16 +128,12 @@ The landing page's "readiness check" and its 58% example tile are static today.
 
 ## Suggested order
 
-1. Profile fields on `/users/me` (section 2). Smallest change, and real personal data is otherwise stuck in the browser.
-2. Public profile and passport read endpoints (section 4).
-3. Credentials and assessment sessions (section 3). The largest piece; needs the credential-to-assessment link and the file-upload decision first.
-4. Opportunities (section 6).
-5. Roadmap and courses (section 5), once the Track B question is answered.
+1. Bucket CORS for certificate uploads (section 3).
+2. Assessment sessions (PLAN-0003), so a skill can be verified by a test as well as a certificate.
+3. Opportunities (section 6).
 
 ## Open decisions
 
 - Minimum age, and the final marital-status options.
-- Whether certificate files are uploaded during the Pilot or only linked.
 - Whether failed tests can be retried immediately and how many times.
-- Whether the roadmap and course endpoints (PLAN-0004) get a Pilot version.
 - Who owns the states and LGA list: frontend (as now) or backend.

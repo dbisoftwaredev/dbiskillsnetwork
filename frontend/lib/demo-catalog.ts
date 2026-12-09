@@ -1,46 +1,42 @@
-// Sample catalogue for the local demo only (see lib/demo.ts). Organisations and listings are
-// fictional and marked "(sample)"; nothing here is shown by a production build.
-import type { Assessment, Course, Opportunity, TaxonomySkill } from './talent';
+// Catalogue for the local demo only (see lib/demo.ts), in the shapes GET /taxonomy/skills and
+// GET /programs return. Nothing here is used by a production build.
+import type { Program } from './programs';
+import type { TaxonomySkill } from './talent';
 
-const D = {
-  ran: 'RF / RAN & 5G', fibre: 'Fibre & transmission', ip: 'IP networking & NOC',
-  field: 'Field deployment & power', sec: 'Cybersecurity & cloud', auto: 'Automation & applied AI',
+const D: Record<string, [slug: string, name: string]> = {
+  ran: ['rf-ran-4g-5g', 'RF/RAN & 4G/5G Engineering'], fibre: ['fibre-transmission', 'Fibre & Transmission'],
+  ip: ['ip-networking-noc', 'IP Networking & NOC'], sec: ['cybersecurity-cloud', 'Cybersecurity & Cloud'], data: ['data-analytics', 'Data Analytics'],
 };
 
-export const TAXONOMY: TaxonomySkill[] = [
-  ['RF planning', D.ran], ['4G/5G RAN fundamentals', D.ran], ['Drive testing', D.ran], ['Antenna installation', D.ran],
-  ['Fusion splicing', D.fibre], ['OTDR testing', D.fibre], ['FTTH installation', D.fibre], ['DWDM fundamentals', D.fibre],
-  ['IP routing & switching', D.ip], ['Network monitoring (NOC)', D.ip], ['Linux administration', D.ip], ['Troubleshooting', D.ip],
-  ['Site safety', D.field], ['Tower climbing certification', D.field], ['DC power systems', D.field], ['Site surveys', D.field],
-  ['Network security', D.sec], ['Cloud networking', D.sec], ['Incident response', D.sec], ['Containers', D.sec],
-  ['Python scripting', D.auto], ['Network automation', D.auto], ['SQL for analysis', D.auto], ['Data dashboards', D.auto],
-].map(([name, domain], i) => ({ id: `sk-${i + 1}`, name, domain }));
+export const TAXONOMY: TaxonomySkill[] = ([
+  ['RF drive test & optimisation', 'ran'], ['4G/5G BTS & gNodeB integration', 'ran'],
+  ['Fusion splicing', 'fibre'], ['OTDR testing', 'fibre'], ['FTTH installation', 'fibre'],
+  ['IP routing & switching', 'ip'], ['Network monitoring (NOC)', 'ip'], ['Linux administration', 'ip'],
+  ['Network security', 'sec'], ['Cloud networking', 'sec'], ['SQL for analysis', 'data'], ['Data dashboards', 'data'],
+] as const).map(([name, d], i) => ({
+  id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
+  slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name, description: name, domainSlug: D[d][0], domainName: D[d][1],
+}));
 
-export const ASSESSMENTS: Assessment[] = [
-  { id: 'as-fibre', title: 'Fibre Optic Splicing & OTDR Basics', domain: D.fibre, skills: ['Fusion splicing', 'OTDR testing'], minutes: 30, questions: 25, format: 'Online diagnostic' },
-  { id: 'as-ran', title: 'RF / 5G RAN Fundamentals', domain: D.ran, skills: ['4G/5G RAN fundamentals', 'RF planning'], minutes: 30, questions: 25, format: 'Online diagnostic' },
-];
+const category = (slug: string, name: string, sector: string) => ({ id: `cat-${slug}`, slug, name, sector });
 
-const days = (n: number) => new Date(Date.now() - n * 86400000).toISOString();
-
-export const OPPORTUNITIES: Omit<Opportunity, 'applied'>[] = [
-  { id: 'op-1', title: 'Junior Network Technician', organization: 'Northwind Networks (sample)', location: 'Lagos', type: 'FULL_TIME', workMode: 'ON_SITE',
-    skills: ['IP routing & switching', 'Troubleshooting', 'Linux administration', 'Site safety'], summary: 'Support core network operations and first-line fault resolution for a metro network.', postedAt: days(2) },
-  { id: 'op-2', title: 'Fibre Splicing Technician', organization: 'Lightpath Infra (sample)', location: 'Abuja', type: 'FIELD_DEPLOYMENT', workMode: 'ON_SITE',
-    skills: ['Fusion splicing', 'OTDR testing', 'FTTH installation', 'Site safety'], summary: 'Six-week FTTH rollout across new estates. Safety briefing provided on day one.', postedAt: days(4) },
-  { id: 'op-3', title: 'NOC Analyst Intern', organization: 'Sahel Telecom (sample)', location: 'Lagos', type: 'INTERNSHIP', workMode: 'HYBRID',
-    skills: ['Network monitoring (NOC)', 'Troubleshooting', 'Linux administration'], summary: 'Three-month internship monitoring alarms and escalating incidents with a senior analyst.', postedAt: days(6) },
-  { id: 'op-4', title: 'RF Drive Test Engineer', organization: 'Waveline Services (sample)', location: 'Port Harcourt', type: 'CONTRACT', workMode: 'ON_SITE',
-    skills: ['Drive testing', 'RF planning', '4G/5G RAN fundamentals'], summary: 'Twelve-week contract collecting and analysing drive-test data for a 5G cluster launch.', postedAt: days(9) },
-  { id: 'op-5', title: 'Cloud Support Associate', organization: 'Kora Cloud (sample)', location: 'Remote, Nigeria', type: 'FULL_TIME', workMode: 'REMOTE',
-    skills: ['Linux administration', 'Cloud networking', 'Containers', 'Troubleshooting'], summary: 'Help customers deploy and troubleshoot workloads. Strong written communication needed.', postedAt: days(12) },
-];
-
-export const COURSES: Course[] = [
-  { id: 'co-1', title: 'Fibre optics: splicing and testing lab', provider: 'Digital Bridge Institute', format: 'In-person lab', hours: 24, domain: D.fibre, skills: ['Fusion splicing', 'OTDR testing'], sponsored: true },
-  { id: 'co-2', title: '5G RAN essentials', provider: 'Digital Bridge Institute', format: 'Blended', hours: 30, domain: D.ran, skills: ['4G/5G RAN fundamentals', 'RF planning'], sponsored: false },
-  { id: 'co-3', title: 'IP networking foundations', provider: 'Digital Bridge Institute', format: 'Online, self-paced', hours: 20, domain: D.ip, skills: ['IP routing & switching', 'Troubleshooting'], sponsored: false },
-  { id: 'co-4', title: 'Linux for network engineers', provider: 'Partner course (sample)', format: 'Online, self-paced', hours: 12, domain: D.ip, skills: ['Linux administration'], sponsored: false },
-  { id: 'co-5', title: 'Python for network automation', provider: 'Partner course (sample)', format: 'Online, mentored', hours: 18, domain: D.auto, skills: ['Python scripting', 'Network automation'], sponsored: true },
-  { id: 'co-6', title: 'Field safety and working at height', provider: 'Digital Bridge Institute', format: 'In-person', hours: 8, domain: D.field, skills: ['Site safety', 'Tower climbing certification'], sponsored: false },
+export const PROGRAMS: Program[] = [
+  {
+    id: 'prog-fibre', slug: 'fibre-digital-infrastructure', title: 'Fibre Optics & Digital Infrastructure', level: 'FOUNDATION',
+    description: 'Hands-on fibre splicing, OTDR fault diagnostics, and tower and solar power readiness for telecoms deployment.',
+    categories: [category('fibre-optics-transmission', 'Fibre Optics & Transmission', 'TELECOMMS'), category('ip-networking-noc', 'IP Networking & NOC', 'ICT')],
+    cohorts: [{ id: '10000000-0000-4000-8000-000000000001', programId: 'prog-fibre', title: 'Cohort 1', status: 'ACTIVE', startDate: '2026-12-01', endDate: '2027-01-30', state: 'Delta', lga: 'Warri North', venue: 'Community Digital Hub', capacity: 100 }],
+  },
+  {
+    id: 'prog-cloud', slug: 'ict-cloud-workplace-readiness', title: 'ICT, Cloud & Workplace Tech Bootcamp', level: 'FOUNDATION',
+    description: 'Applied workplace ICT, cloud fundamentals and cybersecurity hygiene for remote and regional digital jobs.',
+    categories: [category('cloud-devops', 'Cloud & DevOps', 'TECH'), category('cybersecurity-soc', 'Cybersecurity & SOC', 'TECH')],
+    cohorts: [{ id: '10000000-0000-4000-8000-000000000002', programId: 'prog-cloud', title: 'Cohort 2', status: 'UPCOMING', startDate: '2027-01-15', endDate: '2027-03-15', state: 'Lagos', lga: 'Ikeja', venue: null, capacity: 100 }],
+  },
+  {
+    id: 'prog-data', slug: 'data-analytics-applied-ai', title: 'Data Analytics & Applied AI', level: 'INTERMEDIATE',
+    description: 'Clean, query and present data with SQL and dashboards, then apply simple machine-learning models to real cases.',
+    categories: [category('data-analytics-applied-ai', 'Data Analytics & Applied AI', 'TECH')],
+    cohorts: [{ id: '10000000-0000-4000-8000-000000000003', programId: 'prog-data', title: 'Cohort 1', status: 'UPCOMING', startDate: '2027-02-01', endDate: null, state: 'FCT', lga: 'Abuja Municipal', venue: null, capacity: 60 }],
+  },
 ];

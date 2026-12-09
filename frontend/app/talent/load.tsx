@@ -7,7 +7,7 @@ import { homeFor, requireSession } from '../../lib/session';
 import { initials, profileComplete, type Me } from '../../lib/talent';
 
 /** Signed-in talent pages share this: check the session, load the person, wrap the page in the workspace shell. */
-export async function talentPage(here: string, render: (me: Me) => ReactNode) {
+export async function talentPage(here: string, render: (me: Me, token: string) => ReactNode) {
   const session = await requireSession(here);
   if (session.accountType !== 'TALENT') redirect(await homeFor(session));
 
@@ -26,7 +26,7 @@ export async function talentPage(here: string, render: (me: Me) => ReactNode) {
   if (!profileComplete(me)) redirect('/onboarding/talent'); // the workspace opens once the profile is complete
   return (
     <TalentShell email={me.email} name={me.profile.displayName} initials={initials(me)} current={here}>
-      {render(me)}
+      {render(me, session.accessToken)}
     </TalentShell>
   );
 }

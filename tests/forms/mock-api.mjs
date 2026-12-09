@@ -4,7 +4,8 @@
 //   mfa…        sign-in asks for an emailed code (123456)      fresh…    account type not chosen yet
 //   org…        organization account                           ready…    talent with a complete profile
 //   throttled…  sign-in answers 429                            secured…  email codes already on
-//   taken…      sign-up answers 409
+//   taken…      sign-up answers 409                            nostore…  storage not configured (presign 503)
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 
 const PORT = Number(process.env.MOCK_API_PORT || 3001);
@@ -14,6 +15,27 @@ const STATES = [
   { code: 'FC', name: 'Federal Capital Territory', lgas: ['Bwari'] },
   { code: 'LA', name: 'Lagos', lgas: ['Epe', 'Ikeja'] },
 ];
+
+// Shaped like GET /programs and GET /taxonomy/skills.
+const category = (slug, name, sector) => ({ id: `cat-${slug}`, slug, name, sector });
+const cohort = (id, programId, status, startDate, endDate) => ({ id, programId, title: `${programId} cohort`, status, startDate, endDate, state: 'Lagos', lga: 'Ikeja', venue: 'DBI Lagos', capacity: 40, createdAt: '2026-11-01T00:00:00Z' });
+const PROGRAMS = [
+  { id: 'p-data', slug: 'data', title: 'Data Analytics Bootcamp', description: 'SQL, dashboards and data storytelling.', level: 'FOUNDATION', isActive: true,
+    categories: [category('data-analytics-applied-ai', 'Data Analytics & Applied AI', 'TECH')],
+    cohorts: [cohort('11111111-1111-4111-8111-111111111111', 'p-data', 'ACTIVE', '2026-12-01', '2027-01-26')] },
+  { id: 'p-fibre', slug: 'fibre', title: 'Fibre Optics Lab', description: 'Splicing and OTDR testing.', level: 'INTERMEDIATE', isActive: true,
+    categories: [category('fibre-optics-transmission', 'Fibre Optics & Transmission', 'TELECOMMS')],
+    cohorts: [cohort('22222222-2222-4222-8222-222222222222', 'p-fibre', 'UPCOMING', '2027-02-01', null)] },
+];
+const TAXONOMY = [
+  ['33333333-3333-4333-8333-000000000001', 'SQL for analysis', 'data-analytics', 'Data Analytics'],
+  ['33333333-3333-4333-8333-000000000002', 'Data dashboards', 'data-analytics', 'Data Analytics'],
+  ['33333333-3333-4333-8333-000000000003', 'Fusion splicing', 'fibre', 'Fibre & Transmission'],
+].map(([id, name, domainSlug, domainName]) => ({ id, slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name, description: name, domainSlug, domainName }));
+const uploads = new Map();
+const now = () => new Date().toISOString();
+let nextId = 1;
+const uuid = () => `44444444-4444-4444-8444-${String(nextId++).padStart(12, '0')}`;
 
 const users = new Map();
 const orgs = new Map();
@@ -26,7 +48,7 @@ const typeFor = (email) => (local(email).startsWith('org') ? 'ORGANIZATION_REPRE
 
 function user(email) {
   if (!users.has(email)) {
-    const ready = local(email).startsWith('ready');
+    const ready = /^(nostore-)?ready/.test(local(email));
     users.set(email, {
       id: `u-${email}`, email, accountType: typeFor(email), mfaEnabled: local(email).startsWith('secured'), createdAt: new Date().toISOString(),
       profile: ready
@@ -37,6 +59,7 @@ function user(email) {
       onboarding: ready
         ? { primaryGoal: 'FIND_JOB', persona: null, targetOccupation: 'Data Analyst', step: 'SKILLS', completedAt: null }
         : { primaryGoal: null, persona: null, targetOccupation: null, step: 'GOAL', completedAt: null },
+      handle: `${local(email).replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`, visibility: 'PUBLIC', skills: [], credentials: [], enrolled: [],
     });
   }
   return users.get(email);
@@ -78,8 +101,28 @@ const orgView = (org, account) => ({ id: org.id, name: org.name, cacRegistration
   verificationStatus: org.verificationStatus, createdAt: org.createdAt, role: org.members.find((m) => m.userId === account.id)?.role });
 const mine = (account) => [...orgs.values()].filter((org) => org.members.some((m) => m.userId === account.id));
 
+const skillView = (t, extra = {}) => ({ id: uuid(), skillId: t.id, skillSlug: t.slug, skillName: t.name, domainName: t.domainName, safetyCritical: false,
+  evidenceTier: 'DECLARED', confidence: 'INSUFFICIENT_EVIDENCE', proficiency: null, selfRating: null, verificationSource: 'NONE', verifiedLabel: null, evidenceNote: null, ...extra });
+const passport = (a) => ({ userId: a.id, handle: a.handle, displayName: a.profile.displayName, location: a.profile.location, state: a.profile.state, lga: a.profile.lga,
+  primaryGoal: a.onboarding.primaryGoal, targetOccupation: a.onboarding.targetOccupation, headline: null, bio: null, availabilityStatus: 'OPEN_TO_OPPORTUNITIES',
+  workPreferences: null, passportVisibility: a.visibility, completionPercent: 50, skillsCount: a.skills.length, skills: a.skills, credentials: a.credentials, qrVerificationPath: `/p/${a.handle}` });
+
 function route(method, path, body, request) {
   const input = body ?? {};
+
+  // Public reads.
+  if (path === '/programs' && method === 'GET') return [200, { total: PROGRAMS.length, programs: PROGRAMS }];
+  if (path === '/taxonomy/skills' && method === 'GET') return [200, { version: 'v1', skills: TAXONOMY }];
+  const publicMatch = path.match(/^\/passport\/public\/([^/]+)$/);
+  if (publicMatch && method === 'GET') {
+    const owner = [...users.values()].find((u) => u.handle === decodeURIComponent(publicMatch[1]));
+    if (!owner) return [404, { message: 'Digital Skills Passport not found' }];
+    if (owner.visibility !== 'PUBLIC' && bearer(request)?.id !== owner.id) return [403, { message: 'This Digital Skills Passport is restricted' }];
+    const p = passport(owner);
+    return [200, { handle: p.handle, displayName: p.displayName, headline: null, bio: null, location: p.location, state: p.state, lga: p.lga, primaryGoal: p.primaryGoal,
+      targetOccupation: p.targetOccupation, availabilityStatus: p.availabilityStatus, visibility: p.passportVisibility,
+      skills: owner.skills.map(({ id: _i, selfRating: _s, evidenceNote: _e, ...rest }) => rest), qrVerificationPath: p.qrVerificationPath }];
+  }
   if (path === '/health') return [200, { status: 'ok', service: 'mock-api' }];
   if (path === '/locations/states' && method === 'GET') return [200, { total: STATES.length, states: STATES.map((s) => ({ ...s, lgaCount: s.lgas.length })) }];
 
@@ -126,6 +169,90 @@ function route(method, path, body, request) {
   }
 
   if (path === '/users/me' && method === 'GET') return [200, me(account)];
+
+  // Courses
+  if (path === '/talent/courses/me' && method === 'GET') {
+    const taken = PROGRAMS.flatMap((p) => p.cohorts.filter((c) => account.enrolled.includes(c.id)).map((c) => ({
+      enrollmentId: `e-${c.id}`, status: 'ENROLLED', enrolledAt: now(), completedAt: null,
+      cohort: { id: c.id, title: c.title, status: c.status, startDate: c.startDate, endDate: c.endDate, state: c.state, lga: c.lga, venue: c.venue },
+      program: { id: p.id, title: p.title }, sponsor: null })));
+    return [200, { coursesTaken: taken, upcomingCourses: PROGRAMS.filter((p) => p.cohorts.some((c) => c.status === 'UPCOMING')) }];
+  }
+  const enrol = path.match(/^\/talent\/courses\/([^/]+)\/enroll$/);
+  if (enrol && method === 'POST') {
+    const id = decodeURIComponent(enrol[1]);
+    if (!/^[0-9a-f-]{36}$/.test(id)) return [400, { message: 'Validation failed (uuid is expected)' }];
+    if (!PROGRAMS.some((p) => p.cohorts.some((c) => c.id === id))) return [404, { message: 'Cohort not found' }];
+    if (!account.enrolled.includes(id)) account.enrolled.push(id);
+    return [200, { id: `e-${id}`, cohortId: id, userId: account.id, status: 'ENROLLED' }];
+  }
+
+  // Passport, skills and certificates
+  if (path === '/passport/me' && method === 'GET') return [200, passport(account)];
+  if (path === '/passport/visibility' && method === 'PATCH') {
+    if (!['PUBLIC', 'EMPLOYERS_ONLY', 'PRIVATE'].includes(input.visibility)) return [400, { message: ['visibility must be one of the following values: PUBLIC, EMPLOYERS_ONLY, PRIVATE'] }];
+    account.visibility = input.visibility;
+    return [200, { visibility: input.visibility }];
+  }
+  if (path === '/passport/skills' && method === 'POST') {
+    const t = TAXONOMY.find((x) => x.id === input.skillId);
+    if (!t) return [404, { message: 'Taxonomy skill not found' }];
+    const existing = account.skills.find((s) => s.skillId === t.id);
+    if (existing) { existing.evidenceNote = input.evidenceNote ?? null; return [201, existing]; }
+    const added = skillView(t, { evidenceNote: input.evidenceNote ?? null });
+    account.skills.push(added);
+    return [201, added];
+  }
+  const skillDel = path.match(/^\/passport\/skills\/([^/]+)$/);
+  if (skillDel && method === 'DELETE') {
+    const id = decodeURIComponent(skillDel[1]);
+    if (!account.skills.some((s) => s.id === id)) return [404, { message: 'Passport skill not found' }];
+    account.skills = account.skills.filter((s) => s.id !== id);
+    return [200, { deleted: true, id }];
+  }
+  if (path === '/storage/presign-upload' && method === 'POST') {
+    if (local(account.email).startsWith('nostore')) return [503, { message: 'Object storage is not configured' }];
+    if (!['application/pdf', 'image/png', 'image/jpeg'].includes(input.contentType) || !(input.sizeBytes > 0 && input.sizeBytes <= 10 * 1024 * 1024)) return [400, { message: ['contentType must be one of the following values'] }];
+    const objectKey = `rpl-credential/${account.id}/${uuid()}-${String(input.filename).replace(/[^a-zA-Z0-9._-]/g, '-')}`;
+    return [200, { bucket: 'uploads', objectKey, uploadUrl: `http://127.0.0.1:${PORT}/__upload/${encodeURIComponent(objectKey)}`, contentType: input.contentType, expiresInSeconds: 300 }];
+  }
+  if (path === '/passport/credentials' && method === 'GET') return [200, account.credentials];
+  if (path === '/passport/credentials' && method === 'POST') {
+    const ids = Array.isArray(input.mappedSkillIds) ? input.mappedSkillIds : [];
+    if (!ids.length || ids.some((id) => !TAXONOMY.some((t) => t.id === id))) return [400, { message: 'One or more mappedSkillIds do not exist in the taxonomy' }];
+    if (!/^[a-f0-9]{64}$/.test(input.documentSha256 ?? '')) return [400, { message: ['documentSha256 must match /^[a-f0-9]{64}$/ regular expression'] }];
+    if (input.objectKey && uploads.get(input.objectKey)?.sha256 !== input.documentSha256) return [400, { message: 'The uploaded file does not match its fingerprint' }];
+    const item = { id: uuid(), userId: account.id, title: input.title, qualificationCode: input.qualificationCode ?? null, issuer: input.issuer, documentName: input.documentName,
+      documentSha256: input.documentSha256, objectKey: input.objectKey ?? null, issueDate: input.issueDate ?? null, expiryDate: null, mappedSkillIds: ids, rplRequested: true,
+      rplStatus: 'PENDING', decidedByUserId: null, decisionReason: null, decidedAt: null, notes: null, createdAt: now(), updatedAt: now() };
+    account.credentials.unshift(item);
+    return [201, item];
+  }
+  const credDel = path.match(/^\/passport\/credentials\/([^/]+)$/);
+  if (credDel && method === 'DELETE') {
+    const id = decodeURIComponent(credDel[1]);
+    if (!account.credentials.some((c) => c.id === id)) return [404, { message: 'Credential wallet item not found' }];
+    account.credentials = account.credentials.filter((c) => c.id !== id);
+    return [200, { deleted: true, id }];
+  }
+  // Test-only: a reviewer's decision, so the verified state can be checked (the real API does this in the admin console).
+  const decide = path.match(/^\/__decide\/([^/]+)$/);
+  if (decide && method === 'POST') {
+    const item = account.credentials.find((c) => c.id === decodeURIComponent(decide[1]));
+    if (!item) return [404, { message: 'not found' }];
+    item.rplStatus = input.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED';
+    item.decisionReason = input.reason ?? null;
+    if (item.rplStatus === 'APPROVED') {
+      for (const skillId of item.mappedSkillIds) {
+        const t = TAXONOMY.find((x) => x.id === skillId);
+        const label = `RPL verified: ${item.qualificationCode ?? item.title}`;
+        const s = account.skills.find((x) => x.skillId === skillId);
+        if (s) Object.assign(s, { evidenceTier: 'VERIFIED', verifiedLabel: label, verificationSource: 'RPL' });
+        else account.skills.push(skillView(t, { evidenceTier: 'VERIFIED', verifiedLabel: label, verificationSource: 'RPL' }));
+      }
+    }
+    return [200, item];
+  }
   if (path === '/users/me' && method === 'PATCH') {
     if (input.targetOccupation === 'Reject Me') return [400, { message: ['targetOccupation is not allowed'] }];
     if (input.stateOfOrigin !== undefined || input.lgaOfOrigin !== undefined) {
@@ -187,12 +314,23 @@ function route(method, path, body, request) {
 }
 
 createServer(async (request, response) => {
-  let raw = '';
-  for await (const chunk of request) raw += chunk;
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  const raw = Buffer.concat(chunks).toString('utf8');
   const url = new URL(request.url, 'http://mock');
   const send = (status, data) => { response.writeHead(status, { 'content-type': 'application/json' }); response.end(JSON.stringify(data)); };
   // What the tests ask the mock about the requests it received (never part of the real API).
   if (url.pathname === '/__log') return send(200, log);
+  // Stands in for the storage bucket's presigned upload URL (a different origin from the site).
+  if (url.pathname.startsWith('/__upload/')) {
+    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'PUT', 'access-control-allow-headers': 'content-type' };
+    if (request.method === 'OPTIONS') { response.writeHead(204, cors); return response.end(); }
+    if (request.method !== 'PUT') { response.writeHead(405, cors); return response.end(); }
+    const bytes = Buffer.concat(chunks);
+    uploads.set(decodeURIComponent(url.pathname.slice('/__upload/'.length)), { size: bytes.length, type: request.headers['content-type'], sha256: createHash('sha256').update(bytes).digest('hex') });
+    response.writeHead(200, cors);
+    return response.end();
+  }
   let body;
   try { body = raw ? JSON.parse(raw) : undefined; } catch { return send(400, { message: 'Body is not JSON' }); }
   const path = url.pathname.replace(/^\/api\/v1/, '');

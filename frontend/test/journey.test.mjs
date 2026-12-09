@@ -5,6 +5,17 @@ import assert from 'node:assert/strict';
 const require = createRequire(import.meta.url);
 require('ts-node').register({ skipProject: true, transpileOnly: true, compilerOptions: { module: 'commonjs', moduleResolution: 'node' } });
 const j = require('../lib/journey.ts');
+const p = require('../lib/programs.ts');
+
+// Shaped like GET /programs.
+const cat = (slug, name, sector) => ({ id: `c-${slug}`, slug, name, sector });
+const cohort = (id, status, startDate, endDate = null) => ({ id, programId: 'x', title: id, status, startDate, endDate, state: 'Delta', lga: 'Warri North', venue: 'Hub', capacity: 50 });
+const FIBRE = { id: 'p-fibre', slug: 'fibre', title: 'Fibre', description: '', level: 'FOUNDATION', categories: [cat('fibre-optics-transmission', 'Fibre Optics & Transmission', 'TELECOMMS'), cat('ip-networking-noc', 'IP Networking & NOC', 'ICT')],
+  cohorts: [cohort('c-old', 'COMPLETED', '2026-01-01', '2026-03-01'), cohort('c-next', 'UPCOMING', '2027-02-01', '2027-03-29'), cohort('c-now', 'ACTIVE', '2026-12-01', '2027-01-30')] };
+const CLOUD = { id: 'p-cloud', slug: 'cloud', title: 'Cloud', description: '', level: 'INTERMEDIATE', categories: [cat('cloud-devops', 'Cloud & DevOps', 'TECH')], cohorts: [cohort('c-cloud', 'UPCOMING', '2027-01-15')] };
+const DONE = { id: 'p-done', slug: 'done', title: 'Done', description: '', level: 'FOUNDATION', categories: [cat('satellite-microwave-backhaul', 'Satellite & Microwave Backhaul', 'TELECOMMS')], cohorts: [cohort('c-done', 'COMPLETED', '2026-01-01')] };
+const PROGRAMS = [CLOUD, FIBRE, DONE];
+const fits = (program, pathway) => p.programFits(program, pathway);
 
 test('a target role maps to its pathway, and unknown or missing roles have no roadmap', () => {
   assert.equal(j.pathwayFor('Data Analyst'), 'data');
@@ -12,97 +23,109 @@ test('a target role maps to its pathway, and unknown or missing roles have no ro
   assert.equal(j.pathwayFor('Cybersecurity Analyst'), 'cloud');
   assert.equal(j.pathwayFor('UI/UX Designer'), 'design');
   assert.equal(j.pathwayFor('Chef'), null);
-  assert.equal(j.roadmapFor(null), null);
-  assert.equal(j.roadmapFor('  '), null);
+  assert.equal(j.roadmapFor(null, PROGRAMS, fits), null);
+  assert.equal(j.roadmapFor('  ', PROGRAMS, fits), null);
 });
 
-test('a Data Analyst roadmap starts with the foundations course and ends with verification and sharing', () => {
-  const roadmap = j.roadmapFor('Data Analyst');
-  assert.equal(roadmap.stages.length, 5);
-  assert.equal(roadmap.stages[0].name, 'Start here');
-  assert.equal(j.recommendedCourse(roadmap, []).id, 'da-1');
-  assert.deepEqual(roadmap.stages.slice(3).map((s) => s.id), ['verify', 'share']);
-  assert.deepEqual(j.stageStates(roadmap, [], 0), ['current', 'next', 'next', 'next', 'next']);
-  // Starting the first course moves the journey on and recommends the next one.
-  assert.deepEqual(j.stageStates(roadmap, ['da-1'], 0).slice(0, 2), ['done', 'current']);
-  assert.equal(j.recommendedCourse(roadmap, ['da-1']).id, 'da-2');
-  for (const stage of roadmap.stages) if (stage.courseId) assert.ok(j.COURSES.some((c) => c.id === stage.courseId));
+test('API categories map to pathways; the sector only picks a photo', () => {
+  assert.equal(p.pathwayOfCategory(cat('fibre-optics-transmission', 'Fibre Optics & Transmission', 'TELECOMMS')), 'networks');
+  assert.equal(p.pathwayOfCategory(cat('cybersecurity-soc', 'Cybersecurity & SOC', 'TECH')), 'cloud');
+  assert.equal(p.pathwayOfCategory(cat('data-analytics-applied-ai', 'Data Analytics & Applied AI', 'TECH')), 'data');
+  assert.equal(p.pathwayOfCategory(cat('satellite-microwave-backhaul', 'Satellite & Microwave Backhaul', 'TELECOMMS')), 'networks');
+  assert.equal(p.pathwayOfCategory(cat('enterprise-systems-governance', 'Enterprise Systems & Governance', 'ICT')), 'networks');
+  assert.equal(p.categoryPathway(cat('enterprise-systems-governance', 'Enterprise Systems & Governance', 'ICT')), null, 'a fallback photo is not a pathway match');
+  assert.ok(!p.programFits({ ...CLOUD, categories: [cat('digital-literacy-workplace-ict', 'Digital Literacy & Workplace ICT', 'ICT')] }, 'networks'));
+  assert.ok(p.programFits(FIBRE, 'networks'));
+  assert.ok(!p.programFits(FIBRE, 'cloud'));
+  assert.ok(!p.programFits(FIBRE, null));
 });
 
-test('every pathway has a roadmap with no repeated course', () => {
-  for (const id of Object.keys(j.PATHWAYS)) {
-    const roadmap = j.roadmapFor(j.PATHWAYS[id].role);
-    assert.equal(roadmap.pathway, id);
-    const ids = roadmap.stages.map((s) => s.courseId).filter(Boolean);
-    assert.equal(new Set(ids).size, ids.length);
-    assert.ok(ids.length >= 1);
-  }
+test('the cohort to join is the one under way, else the next to start; completed ones never are', () => {
+  assert.equal(p.openCohort(FIBRE).id, 'c-now');
+  assert.equal(p.openCohort({ ...FIBRE, cohorts: FIBRE.cohorts.filter((c) => c.status !== 'ACTIVE') }).id, 'c-next');
+  assert.equal(p.openCohort(DONE), null);
+  assert.equal(p.enrolledCohort(FIBRE, ['c-next']).id, 'c-next');
+  assert.equal(p.enrolledCohort(FIBRE, ['c-cloud']), null);
 });
 
-const input = (over = {}) => ({ type: 'SKILL', title: 'Python', issuer: '', year: '', evidenceUrl: '', route: 'TEST', fileName: '', ...over });
+test('cohort dates, length and place read the way people say them', () => {
+  assert.equal(p.cohortDates(cohort('a', 'ACTIVE', '2026-12-01', '2027-01-30')), '1 Dec 2026 – 30 Jan 2027');
+  assert.equal(p.cohortDates(cohort('a', 'UPCOMING', '2027-01-15')), 'Starts 15 Jan 2027');
+  assert.equal(p.cohortWeeks(cohort('a', 'ACTIVE', '2026-12-01', '2027-01-30')), 9);
+  assert.equal(p.cohortWeeks(cohort('a', 'ACTIVE', '2026-12-01')), null);
+  assert.equal(p.cohortPlace({ ...cohort('a', 'ACTIVE', '2026-12-01'), venue: null }), 'Warri North, Delta');
+  assert.equal(p.levelLabel('INTERMEDIATE'), 'Intermediate');
+});
+
+test('the course filter lists each category once and puts courses that fit first', () => {
+  assert.deepEqual(p.categoriesIn(PROGRAMS).map((c) => c.slug), ['cloud-devops', 'fibre-optics-transmission', 'ip-networking-noc', 'satellite-microwave-backhaul']);
+  assert.deepEqual(p.programsShown(PROGRAMS, 'all', 'networks').map((x) => x.id), ['p-fibre', 'p-done', 'p-cloud']);
+  assert.deepEqual(p.programsShown(PROGRAMS, 'cloud-devops', 'networks').map((x) => x.id), ['p-cloud']);
+});
+
+test('a roadmap is built from the courses that fit the pathway, then verification and sharing', () => {
+  const roadmap = j.roadmapFor('Network Engineer', PROGRAMS, fits);
+  assert.equal(roadmap.pathway, 'networks');
+  assert.deepEqual(roadmap.stages.map((s) => s.programId ?? s.id), ['p-fibre', 'p-done', 'verify', 'share']);
+  assert.equal(j.recommendedProgramId(roadmap, []), 'p-fibre');
+  assert.equal(j.recommendedProgramId(roadmap, ['p-fibre']), 'p-done');
+  assert.deepEqual(j.stageStates(roadmap, [], 0), ['current', 'next', 'next', 'next']);
+  assert.deepEqual(j.stageStates(roadmap, ['p-fibre', 'p-done'], 1), ['done', 'done', 'done', 'current']);
+});
+
+test('a pathway with no course yet still has a roadmap that points to the catalogue', () => {
+  const roadmap = j.roadmapFor('UI/UX Designer', PROGRAMS, fits);
+  assert.equal(roadmap.stages[0].programId, undefined);
+  assert.equal(roadmap.stages[0].action.href, '/talent/courses');
+  assert.equal(j.recommendedProgramId(roadmap, []), null);
+});
+
+// Shaped like GET /passport/me.
+const skill = (id, skillId, evidenceTier, verifiedLabel = null) => ({ id, skillId, skillSlug: skillId, skillName: `Skill ${skillId}`, domainName: 'Fibre', safetyCritical: false,
+  evidenceTier, confidence: 'INSUFFICIENT_EVIDENCE', proficiency: null, selfRating: null, verificationSource: 'NONE', verifiedLabel, evidenceNote: null });
+const credential = (id, rplStatus, mappedSkillIds, decisionReason = null) => ({ id, title: `Cert ${id}`, qualificationCode: null, issuer: 'Cisco', documentName: 'c.pdf',
+  issueDate: '2025-04', expiryDate: null, mappedSkillIds, rplStatus, decisionReason, createdAt: '2026-12-01T00:00:00Z' });
+const PASSPORT = {
+  skills: [skill('s1', 'k1', 'VERIFIED', 'RPL: CCNA'), skill('s2', 'k2', 'DECLARED'), skill('s3', 'k3', 'DECLARED')],
+  credentials: [credential('c1', 'APPROVED', ['k1']), credential('c2', 'PENDING', ['k2']), credential('c3', 'REJECTED', ['k3'], 'Document unreadable')],
+};
+
+test('the passport becomes one list: certificates by review state, skills by evidence tier', () => {
+  const claims = j.claimsFromPassport(PASSPORT);
+  const byId = Object.fromEntries(claims.map((c) => [`${c.source}:${c.id}`, c]));
+  assert.equal(byId['credential:c1'].status, 'VERIFIED');
+  assert.equal(byId['credential:c2'].status, 'IN_REVIEW');
+  assert.equal(byId['credential:c3'].status, 'UNVERIFIED');
+  assert.match(byId['credential:c3'].note, /Document unreadable/);
+  assert.equal(byId['credential:c1'].year, '2025');
+  assert.equal(byId['skill:s1'].status, 'VERIFIED');
+  assert.equal(byId['skill:s1'].verifiedBy, 'RPL: CCNA');
+  assert.equal(byId['skill:s2'].status, 'IN_REVIEW', 'a skill covered by a certificate in review is in review too');
+  assert.equal(byId['skill:s3'].status, 'UNVERIFIED');
+  assert.deepEqual(j.claimCounts(claims), { VERIFIED: 2, IN_REVIEW: 2, UNVERIFIED: 2 });
+});
 
 test('only verified credentials are ever public', () => {
-  const shown = j.publicClaims(j.SAMPLE_CLAIMS);
-  assert.ok(shown.length > 0 && shown.length < j.SAMPLE_CLAIMS.length);
-  assert.ok(shown.every((c) => c.status === 'VERIFIED'));
-  const added = j.newClaim(input({ type: 'CERTIFICATION', title: ' Cloud Practitioner ', route: 'CERTIFICATE', fileName: 'cert.pdf' }), 'c-1');
-  assert.equal(added.status, 'TEST_DUE');
-  assert.equal(added.title, 'Cloud Practitioner');
-  assert.equal(added.fileName, 'cert.pdf');
-  assert.equal(j.publicClaims([added]).length, 0);
-  assert.equal(j.newClaim(input({ fileName: 'ignored.pdf' }), 'c-2').fileName, undefined);
-  assert.deepEqual(j.claimCounts([...j.SAMPLE_CLAIMS, added]), { VERIFIED: 3, IN_REVIEW: 1, TEST_DUE: 2 });
+  const shown = j.publicClaims(j.claimsFromPassport(PASSPORT));
+  assert.ok(shown.length === 2 && shown.every((c) => c.status === 'VERIFIED'));
 });
 
-test('new credentials are validated before they can be submitted', () => {
-  assert.deepEqual(j.validateClaim(input()), {});
-  assert.ok(j.validateClaim(input({ title: ' ' })).title);
-  assert.ok(j.validateClaim(input({ type: 'OTHER' })).type);
-  assert.ok(j.validateClaim(input({ year: '26' })).year);
-  assert.ok(j.validateClaim(input({ evidenceUrl: 'javascript:alert(1)' })).evidenceUrl);
-  assert.ok(j.validateClaim(input({ evidenceUrl: 'http://example.com' })).evidenceUrl);
-  assert.ok(j.validateClaim(input({ route: '' })).route);
-  // The certificate route needs the certificate; the test route needs nothing more.
-  assert.ok(j.validateClaim(input({ route: 'CERTIFICATE' })).proof);
-  assert.deepEqual(j.validateClaim(input({ route: 'CERTIFICATE', fileName: 'cert.pdf' })), {});
-  assert.deepEqual(j.validateClaim(input({ route: 'CERTIFICATE', evidenceUrl: 'https://example.com/cert' })), {});
+test('the tracker shows where each credential is waiting', () => {
+  const [approved, pending] = j.claimsFromPassport(PASSPORT);
+  assert.deepEqual(j.verificationSteps(approved).map((s) => s.state), ['done', 'done', 'done']);
+  assert.deepEqual(j.verificationSteps(pending).map((s) => s.state), ['done', 'current', 'todo']);
+  const declared = j.claimsFromPassport(PASSPORT).find((c) => c.id === 's3');
+  assert.deepEqual(j.verificationSteps(declared).map((s) => s.label), ['Added', 'Certificate sent', 'Verified']);
+  assert.deepEqual(j.verificationSteps(declared).map((s) => s.state), ['done', 'current', 'todo']);
 });
 
-test('no certificate: passing the skills test verifies, failing keeps it hidden', () => {
-  const claim = j.newClaim(input({ title: 'SQL for analysis' }), 'c-1');
-  const test_ = j.assessmentFor(claim);
-  assert.equal(test_.kind, 'Skills test');
-  assert.equal(test_.questions.length, 5);
-  const right = test_.questions.map((q) => q.answer);
-  const failed = j.applyResult(claim, j.gradeQuiz(test_, right.map(() => null)));
-  assert.equal(failed.status, 'TEST_DUE');
-  assert.equal(j.publicClaims([failed]).length, 0);
-  assert.deepEqual(j.verificationSteps(failed).map((s) => s.state), ['done', 'current', 'todo']);
-  const oneWrong = j.gradeQuiz(test_, right.map((a, i) => (i === 0 ? (a + 1) % 4 : a)));
-  assert.deepEqual(oneWrong, { score: 4, total: 5, passed: true });
-  const passed = j.applyResult(failed, oneWrong);
-  assert.equal(passed.status, 'VERIFIED');
-  assert.equal(passed.note, undefined);
-  assert.deepEqual(j.verificationSteps(passed).map((s) => s.state), ['done', 'done', 'done']);
-});
-
-test('with a certificate: the quiz is shorter, and passing it still waits for the certificate check', () => {
-  const claim = j.newClaim(input({ type: 'CERTIFICATION', title: 'Project Management', route: 'CERTIFICATE', fileName: 'cert.pdf' }), 'c-1');
-  const quiz = j.assessmentFor(claim);
-  assert.equal(quiz.kind, 'Short quiz');
-  assert.equal(quiz.questions.length, 3);
-  assert.deepEqual(j.verificationSteps(claim).map((s) => s.state), ['done', 'current', 'todo', 'todo']);
-  const passed = j.applyResult(claim, j.gradeQuiz(quiz, quiz.questions.map((q) => q.answer)));
-  assert.equal(passed.status, 'IN_REVIEW');
-  assert.equal(j.publicClaims([passed]).length, 0);
-  assert.deepEqual(j.verificationSteps(passed).map((s) => s.state), ['done', 'done', 'current', 'todo']);
-  // Every sample answer index points at a real option.
-  for (const route of ['CERTIFICATE', 'TEST']) for (const title of ['SQL', 'Welding']) for (const q of j.assessmentFor({ route, title }).questions) assert.ok(q.options[q.answer]);
-});
-
-test('share handles are URL-safe and read back as a name', () => {
-  assert.equal(j.handleFor('Ada  Okafor', 'ada@example.com'), 'ada-okafor');
-  assert.equal(j.handleFor(null, 'Tunde.B@example.com'), 'tunde-b');
-  assert.equal(j.handleFor('!!!', '@x'), 'profile');
-  assert.equal(j.nameFromHandle('ada-okafor'), 'Ada Okafor');
+test('a certificate is checked against the API limits before anything is uploaded', () => {
+  const today = new Date('2026-12-09T12:00:00Z');
+  const good = { title: 'CCNA', issuer: 'Cisco', qualificationCode: '', issueDate: '2025-04', skillIds: ['k1'], file: { name: 'c.pdf', size: 1000, type: 'application/pdf' } };
+  assert.deepEqual(j.validateCertificate(good, today), {});
+  const bad = j.validateCertificate({ title: ' ', issuer: '', qualificationCode: 'x'.repeat(41), issueDate: '2027-01', skillIds: [], file: null }, today);
+  assert.deepEqual(Object.keys(bad).sort(), ['file', 'issueDate', 'issuer', 'qualificationCode', 'skills', 'title']);
+  assert.ok(j.validateCertificate({ ...good, skillIds: Array.from({ length: 11 }, (_, i) => `k${i}`) }, today).skills);
+  assert.ok(j.validateCertificate({ ...good, file: { name: 'c.docx', size: 10, type: 'application/msword' } }, today).file);
+  assert.ok(j.validateCertificate({ ...good, file: { name: 'c.pdf', size: 11 * 1024 * 1024, type: 'application/pdf' } }, today).file);
 });

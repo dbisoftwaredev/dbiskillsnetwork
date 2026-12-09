@@ -115,54 +115,36 @@ export function initials(me: Me): string {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Passport, skills, diagnostics, opportunities and learning. Shapes follow the planned endpoints
-// (PLAN-0002 /passport/*, /taxonomy/skills; PLAN-0003 /assessments, /opportunities;
-// PLAN-0004 /learning/courses) and .agents/docs/CROSS_PLAN_CONTRACTS.md: evidence tier,
-// confidence and proficiency are separate, and proficiency stays null until rubric evidence exists.
+// Digital Skills Passport, as served by GET /passport/me, /passport/credentials,
+// /passport/public/:handle and /taxonomy/skills. Evidence tier, confidence and proficiency stay
+// separate (see .agents/docs/CROSS_PLAN_CONTRACTS.md); proficiency is null until rubric evidence exists.
 
 export type EvidenceTier = 'DECLARED' | 'DEMONSTRATED' | 'VERIFIED';
-export type Confidence = 'VERIFIED' | 'PROVISIONAL' | 'INSUFFICIENT_EVIDENCE';
 export type Visibility = 'PRIVATE' | 'EMPLOYERS_ONLY' | 'PUBLIC';
+export type RplStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 
-export type PassportSkill = {
-  id: string; skillId: string; name: string; domain: string;
-  evidenceTier: EvidenceTier; confidence: Confidence; proficiency: number | null;
-  evidenceUrl: string | null; addedAt: string;
+export type PassportSkillView = {
+  id: string; skillId: string; skillSlug: string; skillName: string; domainName: string; safetyCritical: boolean;
+  evidenceTier: EvidenceTier; confidence: string; proficiency: number | null; selfRating: number | null;
+  verificationSource: string; verifiedLabel: string | null; evidenceNote: string | null;
 };
-export type Passport = { handle: string; visibility: Visibility; skills: PassportSkill[] };
-export type PublicPassport = { handle: string; displayName: string | null; headline: string | null; location: string | null; skills: Pick<PassportSkill, 'name' | 'domain' | 'evidenceTier'>[] };
-export type TaxonomySkill = { id: string; name: string; domain: string };
-export type Assessment = { id: string; title: string; domain: string; skills: string[]; minutes: number; questions: number; format: string };
-export type Opportunity = {
-  id: string; title: string; organization: string; location: string; type: 'FULL_TIME' | 'INTERNSHIP' | 'CONTRACT' | 'FIELD_DEPLOYMENT';
-  workMode: 'ON_SITE' | 'HYBRID' | 'REMOTE'; skills: string[]; summary: string; postedAt: string; applied: boolean;
+export type CredentialItem = {
+  id: string; title: string; qualificationCode: string | null; issuer: string; documentName: string;
+  issueDate: string | null; expiryDate: string | null; mappedSkillIds: string[];
+  rplStatus: RplStatus; decisionReason: string | null; createdAt: string;
 };
-export type Course = { id: string; title: string; provider: string; format: string; hours: number; domain: string; skills: string[]; sponsored: boolean };
+export type MyPassport = {
+  handle: string; displayName: string | null; headline: string | null; location: string | null; targetOccupation: string | null;
+  passportVisibility: Visibility; completionPercent: number; skills: PassportSkillView[]; credentials: CredentialItem[];
+};
+export type PublicPassport = {
+  handle: string; displayName: string | null; headline: string | null; location: string | null; targetOccupation: string | null; visibility: Visibility;
+  skills: Omit<PassportSkillView, 'id' | 'selfRating' | 'evidenceNote'>[];
+};
+export type TaxonomySkill = { id: string; slug: string; name: string; description: string; domainSlug: string; domainName: string };
 
-export const TIER_LABELS: Record<EvidenceTier, string> = { DECLARED: 'Declared', DEMONSTRATED: 'Demonstrated', VERIFIED: 'DBI verified' };
-export const CONFIDENCE_LABELS: Record<Confidence, string> = { VERIFIED: 'Verified evidence', PROVISIONAL: 'Provisional', INSUFFICIENT_EVIDENCE: 'Needs evidence' };
 export const VISIBILITY = [
-  { value: 'PRIVATE', label: 'Private', hint: 'Only you can see your passport.' },
-  { value: 'EMPLOYERS_ONLY', label: 'Verified employers', hint: 'Employers DBI has verified can view it when you apply or share it.' },
-  { value: 'PUBLIC', label: 'Anyone with the link', hint: 'Your share link opens a public page. Contact details are never shown.' },
+  { value: 'PRIVATE', label: 'Only me', hint: 'Your link shows nothing to anyone else.' },
+  { value: 'EMPLOYERS_ONLY', label: 'Verified employers', hint: 'Only employers DBI has verified can open your link.' },
+  { value: 'PUBLIC', label: 'Anyone with the link', hint: 'Your link opens a public page. Contact details are never shown.' },
 ] as const;
-export const OPPORTUNITY_TYPES: Record<Opportunity['type'], string> = { FULL_TIME: 'Full-time', INTERNSHIP: 'Internship', CONTRACT: 'Contract', FIELD_DEPLOYMENT: 'Field deployment' };
-export const WORK_MODES: Record<Opportunity['workMode'], string> = { ON_SITE: 'On site', HYBRID: 'Hybrid', REMOTE: 'Remote' };
-
-export function tierCounts(skills: Pick<PassportSkill, 'evidenceTier'>[]) {
-  return {
-    DECLARED: skills.filter((s) => s.evidenceTier === 'DECLARED').length,
-    DEMONSTRATED: skills.filter((s) => s.evidenceTier === 'DEMONSTRATED').length,
-    VERIFIED: skills.filter((s) => s.evidenceTier === 'VERIFIED').length,
-  };
-}
-
-/** How many of a listing's required skills the talent already has on their passport (case-insensitive). */
-export function skillMatch(required: string[], mine: { name: string }[]) {
-  const have = new Set(mine.map((s) => s.name.toLowerCase()));
-  const matched = required.filter((r) => have.has(r.toLowerCase()));
-  return { matched, missing: required.filter((r) => !have.has(r.toLowerCase())) };
-}
-
-/** A planned endpoint that the API does not serve yet answers 404 or 501. */
-export const notLiveYet = (status: number) => status === 404 || status === 501;
