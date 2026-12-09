@@ -1,7 +1,12 @@
+import { PlatformUsersService } from './platform-users.service';
+import {
+  PortalUserDirectoryDto, PortalUserDirectoryResponse, PortalUserResponse,
+  PortalUserStatsDto, PortalUserStatsResponse, PortalUserStatusDto, PortalUserStatusResponse,
+} from './portal-user.dto';
 import { AdminPageQuery } from './admin-page.dto';
 import { Body, CanActivate, Controller, Delete, ExecutionContext, ForbiddenException, Get, Header, HttpCode, DefaultValuePipe, ParseIntPipe, Injectable, Module, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
-import { ApiBearerAuth, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOkResponse, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { IsBoolean, IsIn, IsString, Matches, MaxLength, MinLength, ValidateIf } from 'class-validator';
 import { and, count, desc, eq, ilike, or, sql } from 'drizzle-orm';
@@ -340,6 +345,8 @@ class OperationalOverviewController {
       metadata: sql<Record<string, unknown> | null>`case when ${auditLogs.action} = 'PLATFORM_ADMIN_ACCOUNT_UPDATED'
         then jsonb_build_object('previousRole', ${auditLogs.metadata}->'previousRole', 'role', ${auditLogs.metadata}->'role',
           'previouslyActive', ${auditLogs.metadata}->'previouslyActive', 'isActive', ${auditLogs.metadata}->'isActive')
+        when ${auditLogs.action} in ('PORTAL_USER_SUSPENDED', 'PORTAL_USER_RESTORED')
+        then jsonb_build_object('reason', ${auditLogs.metadata}->'reason')
         else null end`,
     }).from(auditLogs)
       .leftJoin(platformAdmins, eq(auditLogs.actorAdminId, platformAdmins.id))
@@ -352,10 +359,47 @@ class OperationalOverviewController {
   }
 }
 
+@Controller('admin')
+@ApiTags('Platform Admin Users')
+@ApiBearerAuth()
+@UseGuards(IsolatedAdminGuard, SuperAdminGuard)
+class PortalUsersController {
+  constructor(private readonly users: PlatformUsersService) {}
+
+  @Get('users/directory')
+  @ApiOkResponse({ type: PortalUserDirectoryResponse })
+  @Header('Cache-Control', 'private, no-store')
+  directory(@Query() query: PortalUserDirectoryDto) {
+    return this.users.directory(query);
+  }
+
+  @Get('users/:id')
+  @ApiOkResponse({ type: PortalUserResponse })
+  @Header('Cache-Control', 'private, no-store')
+  detail(@Param('id', ParseUUIDPipe) id: string) {
+    return this.users.detail(id);
+  }
+
+  @Get('user-stats')
+  @ApiOkResponse({ type: PortalUserStatsResponse })
+  @Header('Cache-Control', 'private, no-store')
+  stats(@Query() query: PortalUserStatsDto) {
+    return this.users.stats(query.from, query.through);
+  }
+
+  @Patch('users/:id/status')
+  @ApiOkResponse({ type: PortalUserStatusResponse })
+  @Header('Cache-Control', 'private, no-store')
+  @Throttle(limited)
+  setStatus(@Req() req: AdminRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: PortalUserStatusDto) {
+    return this.users.setStatus(req.admin.id, id, body.suspended, body.reason.trim());
+  }
+}
+
 @Module({
   imports: [DatabaseModule, AuthModule, JwtModule.register({})],
-  providers: [PlatformAdminService, AuthEmailService, IsolatedAdminGuard, SuperAdminGuard],
+  providers: [PlatformUsersService, PlatformAdminService, AuthEmailService, IsolatedAdminGuard, SuperAdminGuard],
   exports: [IsolatedAdminGuard, PlatformAdminService],
-  controllers: [AdminAuthController, AdminAccountsController, OperationalOverviewController],
+  controllers: [AdminAuthController, AdminAccountsController, OperationalOverviewController, PortalUsersController],
 })
 export class PlatformAdminModule {}
