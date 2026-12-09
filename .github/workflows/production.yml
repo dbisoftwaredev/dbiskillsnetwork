@@ -48,7 +48,7 @@ jobs:
           cp -r backend/dist deploy-backend/dist
           # cPanel runs the archived code with an existing node_modules directory.
           # Include the new XLSX export dependency and its dependencies in the archive.
-          node node_modules/esbuild/bin/esbuild --bundle --platform=node --format=cjs --outfile=deploy-backend/dist/node_modules/exceljs/index.js node_modules/exceljs/excel.js
+          node -e "require('esbuild').buildSync({ entryPoints: [require.resolve('exceljs')], bundle: true, platform: 'node', format: 'cjs', outfile: 'deploy-backend/dist/node_modules/exceljs/index.js' });"
           node -e "const { Workbook }=require('./deploy-backend/dist/node_modules/exceljs'); const wb=new Workbook(); wb.addWorksheet('Participants').addRow(['Name']); wb.xlsx.writeBuffer().then(b=>{ if(b.subarray(0,2).toString()!=='PK') process.exitCode=1; });"
           cp -r backend/drizzle deploy-backend/drizzle
           node -e "const p=require('./backend/package.json'); delete p.devDependencies; p.scripts={start:'node dist/main.js'}; require('fs').writeFileSync('deploy-backend/package.json', JSON.stringify(p, null, 2));"
