@@ -1,108 +1,111 @@
 'use client';
 
-import { useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useMemo, useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
 import { Hero3d } from '../../components/home/hero3d';
 import { ProfileCard } from '../../components/profile';
 import { Alert, Icon } from '../../components/ui';
+import { request } from '../../lib/client';
 import {
-  CLAIM_STATUS, CLAIM_TYPES, COURSES, PATHWAYS, ROUTES, SAMPLE_CLAIMS, applyResult, assessmentFor, claimCounts, gradeQuiz, newClaim, pathwayFor, recommendedCourse, roadmapFor,
-  stageStates, validateClaim, verificationSteps,
-  type Claim, type ClaimStatus, type ClaimType, type Course, type PathwayId, type ProofRoute, type QuizResult,
+  CLAIM_STATUS, CLAIM_TYPES, MAX_UPLOAD_BYTES, PATHWAYS, UPLOAD_TYPES, claimCounts, pathwayFor, publicClaims, recommendedProgramId, roadmapFor, stageStates,
+  validateCertificate, verificationSteps,
+  type Claim, type ClaimStatus, type ClaimType,
 } from '../../lib/journey';
+import {
+  categoriesIn, cohortDates, cohortPlace, cohortWeeks, enrolledCohort, levelLabel, openCohort, categoryPathway, pathwayOfProgram, programFits, programsShown,
+  type Cohort, type Program,
+} from '../../lib/programs';
+import { VISIBILITY, type TaxonomySkill, type Visibility } from '../../lib/talent';
 
-// ---------------------------------------------------------------------------------------------
-// Prototype state. There is no backend for courses or verification yet, so what someone does on
-// these screens is kept in their own browser (localStorage) and never leaves it.
-
-type Journey = { started: string[]; claims: Claim[] };
-const KEY = 'dsl.journey.v2';
-const initial: Journey = { started: [], claims: SAMPLE_CLAIMS };
-let current = initial;
-let loaded = false;
-const listeners = new Set<() => void>();
-
-function subscribe(listener: () => void) {
-  if (!loaded) {
-    loaded = true;
-    try {
-      const saved = JSON.parse(window.localStorage.getItem(KEY) ?? 'null') as Journey | null;
-      if (saved && Array.isArray(saved.started) && Array.isArray(saved.claims)) current = { started: saved.started, claims: saved.claims };
-    } catch { /* unreadable or blocked storage: keep the sample state */ }
-  }
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
-}
-function update(next: Journey) {
-  current = next;
-  try { window.localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* still works for this visit */ }
-  listeners.forEach((l) => l());
-}
-function useJourney() {
-  const state = useSyncExternalStore(subscribe, () => current, () => initial);
-  return {
-    ...state,
-    start: (id: string) => { if (!current.started.includes(id)) update({ ...current, started: [...current.started, id] }); },
-    addClaim: (claim: Claim) => update({ ...current, claims: [claim, ...current.claims] }),
-    removeClaim: (id: string) => update({ ...current, claims: current.claims.filter((c) => c.id !== id) }),
-    setClaim: (claim: Claim) => update({ ...current, claims: current.claims.map((c) => (c.id === claim.id ? claim : c)) }),
-  };
-}
+// Everything on these screens comes from the API: courses from GET /programs and
+// /talent/courses/me, credentials and the profile from GET /passport/me. Changes go back with
+// fetch() to the same endpoints, then the page re-reads them (router.refresh()).
 
 // ---------------------------------------------------------------------------------------------
 // Courses
 
-function CourseAction({ course, tone = 'primary' }: { course: Course; tone?: 'primary' | 'signal' }) {
-  const { started, start } = useJourney();
-  if (started.includes(course.id)) {
-    return <p className="dw-state" role="status"><Icon name="check" size={16} />{course.entry === 'APPLY' ? 'Application sent' : 'Enrolled'}</p>;
+function EnrolButton({ cohort, tone = 'primary', onJoined }: { cohort: Cohort; tone?: 'primary' | 'signal'; onJoined?: (cohortId: string) => void }) {
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function enrol() {
+    setPending(true);
+    setError(null);
+    const result = await request(`/talent/courses/${encodeURIComponent(cohort.id)}/enroll`, { method: 'POST', body: {}, auth: true });
+    setPending(false);
+    if (!result.ok) { setError(result.message); return; }
+    onJoined?.(cohort.id);
+    router.refresh();
   }
   return (
-    <button type="button" className={`ui-button ${tone === 'signal' ? 'dw-button-signal' : 'ui-button-primary'}`} onClick={() => start(course.id)}>
-      {course.entry === 'APPLY' ? 'Apply for a place' : 'Enrol now'} <Icon name="arrow" size={16} />
-    </button>
+    <>
+      {error ? <Alert>{error}</Alert> : null}
+      <button type="button" className={`ui-button ${tone === 'signal' ? 'dw-button-signal' : 'ui-button-primary'}`} onClick={enrol} disabled={pending} aria-busy={pending}>
+        {pending ? 'Enrolling…' : cohort.status === 'ACTIVE' ? 'Enrol now' : 'Join the next cohort'} <Icon name="arrow" size={16} />
+      </button>
+    </>
   );
 }
 
-function CourseCard({ course, forYou }: { course: Course; forYou: boolean }) {
+/** Enrolled, a button to join the open cohort, or a note that none is open. */
+function ProgramAction({ program, enrolled, tone, onJoined }: { program: Program; enrolled: string[]; tone?: 'primary' | 'signal'; onJoined?: (cohortId: string) => void }) {
+  if (enrolledCohort(program, enrolled)) return <p className="dw-state" role="status"><Icon name="check" size={16} />Enrolled</p>;
+  const cohort = openCohort(program);
+  return cohort ? <EnrolButton cohort={cohort} tone={tone} onJoined={onJoined} /> : <p className="dw-meta">No cohort open right now.</p>;
+}
+
+/** "Foundation · 1 Dec 2026 – 30 Jan 2027 · Under way" for the cohort someone is in, or the next one open. */
+function programMeta(program: Program, enrolled: string[]): { line: string; place: string } {
+  const cohort = enrolledCohort(program, enrolled) ?? openCohort(program);
+  return {
+    line: [levelLabel(program.level), cohort ? cohortDates(cohort) : null, cohort?.status === 'ACTIVE' ? 'Under way' : null].filter(Boolean).join(' · '),
+    place: cohort ? cohortPlace(cohort) : '',
+  };
+}
+
+function ProgramCard({ program, forYou, enrolled, onJoined }: { program: Program; forYou: boolean; enrolled: string[]; onJoined: (cohortId: string) => void }) {
+  const meta = programMeta(program, enrolled);
   return (
     <article className="dw-course">
       <div className="dw-course-photo">
-        <img src={`/images/people/${PATHWAYS[course.pathway].photo}.webp`} alt="" width={1200} height={1500} loading="lazy" decoding="async" />
+        <img src={`/images/people/${PATHWAYS[pathwayOfProgram(program)].photo}.webp`} alt="" width={1200} height={1500} loading="lazy" decoding="async" />
         {forYou ? <span className="dw-tag dw-tag-signal">On your roadmap</span> : null}
       </div>
       <div className="dw-course-body">
-        <p className="dw-slate">{PATHWAYS[course.pathway].name}</p>
-        <h3>{course.title}</h3>
-        <p>{course.summary}</p>
-        <p className="dw-meta">{course.level} · {course.weeks} weeks · {course.format}</p>
-        <ul className="dw-chips">{course.skills.map((s) => <li key={s}>{s}</li>)}</ul>
-        <p className="dw-meta">{course.provider}</p>
-        <CourseAction course={course} />
+        <p className="dw-slate">{program.categories[0]?.name ?? 'Course'}</p>
+        <h3>{program.title}</h3>
+        <p>{program.description}</p>
+        <p className="dw-meta">{meta.line}</p>
+        {program.categories.length ? <ul className="dw-chips">{program.categories.map((c) => <li key={c.id}>{c.name}</li>)}</ul> : null}
+        {meta.place ? <p className="dw-meta">{meta.place}</p> : null}
+        <ProgramAction program={program} enrolled={enrolled} onJoined={onJoined} />
       </div>
     </article>
   );
 }
 
-/** Browse every course, with the visitor's own pathway first. */
-export function CourseBrowser({ role }: { role: string | null }) {
+/** The live catalogue: every course with its next cohort, the visitor's own pathway first. */
+export function CourseBrowser({ role, programs, enrolled }: { role: string | null; programs: Program[]; enrolled: string[] }) {
   const mine = pathwayFor(role);
-  const [filter, setFilter] = useState<PathwayId | 'all'>(mine ?? 'all');
-  const ids = Object.keys(PATHWAYS) as PathwayId[];
-  const shown = useMemo(() => {
-    const list = COURSES.filter((c) => filter === 'all' || c.pathway === filter);
-    return [...list].sort((a, b) => Number(b.pathway === mine) - Number(a.pathway === mine));
-  }, [filter, mine]);
+  const [filter, setFilter] = useState('all');
+  const [joined, setJoined] = useState<string[]>(enrolled);
+  const categories = useMemo(() => categoriesIn(programs), [programs]);
+  const shown = useMemo(() => programsShown(programs, filter, mine), [programs, filter, mine]);
+  if (programs.length === 0) return <p className="dw-sub">No courses are open yet. New cohorts are added regularly, so check back soon.</p>;
   return (
     <div className="dw-stack">
-      <div className="dw-filters" role="radiogroup" aria-label="Filter courses by pathway">
-        {(['all', ...ids] as const).map((id) => (
-          <button key={id} type="button" role="radio" aria-checked={filter === id} className="dw-filter" onClick={() => setFilter(id)}>
-            {id === 'all' ? 'All courses' : PATHWAYS[id].name}{id === mine ? ' · for you' : ''}
+      <div className="dw-filters" role="radiogroup" aria-label="Filter courses by category">
+        <button type="button" role="radio" aria-checked={filter === 'all'} className="dw-filter" onClick={() => setFilter('all')}>All courses</button>
+        {categories.map((c) => (
+          <button key={c.slug} type="button" role="radio" aria-checked={filter === c.slug} className="dw-filter" onClick={() => setFilter(c.slug)}>
+            {c.name}{mine && categoryPathway(c) === mine ? ' · for you' : ''}
           </button>
         ))}
       </div>
       <p className="dw-meta" role="status">{shown.length} {shown.length === 1 ? 'course' : 'courses'}</p>
-      <div className="dw-courses">{shown.map((c) => <CourseCard key={c.id} course={c} forYou={c.pathway === mine} />)}</div>
+      <div className="dw-courses">
+        {shown.map((p) => <ProgramCard key={p.id} program={p} forYou={programFits(p, mine)} enrolled={joined} onJoined={(id) => setJoined((list) => [...list, id])} />)}
+      </div>
     </div>
   );
 }
@@ -110,17 +113,20 @@ export function CourseBrowser({ role }: { role: string | null }) {
 // ---------------------------------------------------------------------------------------------
 // Roadmap
 
+export type RoadmapData = { role: string | null; programs: Program[]; enrolledCohorts: string[]; enrolledPrograms: string[]; verifiedCount: number };
+
+const fits = (program: Program, pathway: ReturnType<typeof pathwayFor>) => programFits(program, pathway);
+
 /** The first thing on Home: where the journey starts for this person's target role. */
-export function RoadmapHero({ role }: { role: string | null }) {
-  const { started, claims } = useJourney();
-  const roadmap = roadmapFor(role);
+export function RoadmapHero({ role, programs, enrolledCohorts, enrolledPrograms, verifiedCount }: RoadmapData) {
+  const roadmap = roadmapFor(role, programs, fits);
   if (!roadmap) {
     return (
       <section className="dw-scene" aria-labelledby="roadmap-heading">
         <Hero3d view="side" />
         <p className="dw-slate">Your roadmap</p>
         <h2 id="roadmap-heading">{role ? `We don’t have a roadmap for “${role}” yet.` : 'Tell us the role you’re aiming for.'}</h2>
-        <p className="dw-sub">{role ? 'Pick the closest pathway below, or browse every course.' : 'Your target role decides where your journey begins and which courses we recommend.'}</p>
+        <p className="dw-sub">{role ? 'Pick a closer target role, or browse every course.' : 'Your target role decides where your journey begins and which courses we recommend.'}</p>
         <div className="dw-actions">
           <a className="ui-button dw-button-signal" href="/onboarding/talent">Choose a target role <Icon name="arrow" size={16} /></a>
           <a className="ui-button dw-button-line" href="/talent/courses">Explore courses</a>
@@ -128,24 +134,25 @@ export function RoadmapHero({ role }: { role: string | null }) {
       </section>
     );
   }
-  const states = stageStates(roadmap, started, claimCounts(claims).VERIFIED);
+  const states = stageStates(roadmap, enrolledPrograms, verifiedCount);
   const at = Math.max(states.indexOf('current'), 0);
   const stage = roadmap.stages[at];
-  const course = recommendedCourse(roadmap, started);
+  const pickId = recommendedProgramId(roadmap, enrolledPrograms);
+  const program = stage.programId ? programs.find((p) => p.id === pickId) : undefined;
   return (
     <section className="dw-scene" aria-labelledby="roadmap-heading">
       <Hero3d view="side" />
       <p className="dw-slate"><span className="dw-slate-no">{String(at + 1).padStart(2, '0')}/{String(roadmap.stages.length).padStart(2, '0')}</span>{stage.name}</p>
       <h2 id="roadmap-heading">Your path to <em>{roadmap.role}</em></h2>
       <p className="dw-sub">{stage.body}</p>
-      {course && stage.courseId ? (
+      {program ? (
         <div className="dw-pick">
           <div>
             <p className="dw-slate">Recommended course</p>
-            <h3>{course.title}</h3>
-            <p className="dw-meta">{course.level} · {course.weeks} weeks · {course.format}</p>
+            <h3>{program.title}</h3>
+            <p className="dw-meta">{programMeta(program, enrolledCohorts).line}</p>
           </div>
-          <CourseAction course={course} tone="signal" />
+          <ProgramAction program={program} enrolled={enrolledCohorts} tone="signal" />
         </div>
       ) : stage.action ? (
         <div className="dw-actions"><a className="ui-button dw-button-signal" href={stage.action.href}>{stage.action.label} <Icon name="arrow" size={16} /></a></div>
@@ -155,12 +162,11 @@ export function RoadmapHero({ role }: { role: string | null }) {
   );
 }
 
-const STATE_LABEL = { done: 'Started', current: 'You are here', next: 'Up next' } as const;
+const STATE_LABEL = { done: 'Done', current: 'You are here', next: 'Up next' } as const;
 
 /** The full roadmap as a learning path: one rail, numbered stages, and the course to take at each. */
-export function RoadmapPath({ role }: { role: string | null }) {
-  const { started, claims } = useJourney();
-  const roadmap = roadmapFor(role);
+export function RoadmapPath({ role, programs, enrolledCohorts, enrolledPrograms, verifiedCount }: RoadmapData) {
+  const roadmap = roadmapFor(role, programs, fits);
   if (!roadmap) {
     return (
       <section className="dw-card">
@@ -173,11 +179,11 @@ export function RoadmapPath({ role }: { role: string | null }) {
       </section>
     );
   }
-  const states = stageStates(roadmap, started, claimCounts(claims).VERIFIED);
-  const courses = roadmap.stages.map((s) => COURSES.find((c) => c.id === s.courseId)).filter((c): c is Course => Boolean(c));
-  const begun = courses.filter((c) => started.includes(c.id)).length;
-  const weeks = courses.reduce((sum, c) => sum + c.weeks, 0);
-  const skills = new Set(courses.flatMap((c) => c.skills)).size;
+  const states = stageStates(roadmap, enrolledPrograms, verifiedCount);
+  const courses = roadmap.stages.map((s) => programs.find((p) => p.id === s.programId)).filter((p): p is Program => Boolean(p));
+  const begun = courses.filter((p) => enrolledPrograms.includes(p.id)).length;
+  const weeks = courses.reduce((sum, p) => { const c = enrolledCohort(p, enrolledCohorts) ?? openCohort(p); return sum + (c ? cohortWeeks(c) ?? 0 : 0); }, 0);
+  const areas = new Set(courses.flatMap((p) => p.categories.map((c) => c.slug))).size;
   const at = Math.max(states.indexOf('current'), 0);
   return (
     <div className="rm">
@@ -186,7 +192,7 @@ export function RoadmapPath({ role }: { role: string | null }) {
         <div className="rm-hero-main">
           <p className="dw-slate">{PATHWAYS[roadmap.pathway].name} learning path</p>
           <h1 id="path-heading">Become a <em>{roadmap.role}</em></h1>
-          <p className="dw-sub">A guided path from your first lesson to a verified profile employers can trust. Take the stages in order, at your own pace.</p>
+          <p className="dw-sub">A guided path from your first course to a verified profile employers can trust. Take the stages in order, at your own pace.</p>
           <div className="dw-actions">
             <a className="ui-button dw-button-signal" href={`#stage-${roadmap.stages[at].id}`}>{begun ? 'Continue' : 'Start'} the path <Icon name="arrow" size={16} /></a>
             <a className="ui-button dw-button-line" href="/onboarding/talent">Change target role</a>
@@ -194,12 +200,12 @@ export function RoadmapPath({ role }: { role: string | null }) {
         </div>
         <div className="rm-hero-card">
           <div className="rm-ring">
-            <svg width="76" height="76" viewBox="0 0 76 76" role="img" aria-label={`${begun} of ${courses.length} courses started`}>
+            <svg width="76" height="76" viewBox="0 0 76 76" role="img" aria-label={`${begun} of ${courses.length} courses joined`}>
               <circle cx="38" cy="38" r="32" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="7" />
               <circle cx="38" cy="38" r="32" fill="none" stroke="#ffe600" strokeWidth="7" strokeLinecap="round" transform="rotate(-90 38 38)"
-                strokeDasharray={`${(begun / courses.length) * 2 * Math.PI * 32} ${2 * Math.PI * 32}`} />
+                strokeDasharray={`${(courses.length ? begun / courses.length : 0) * 2 * Math.PI * 32} ${2 * Math.PI * 32}`} />
             </svg>
-            <p><strong>{begun} of {courses.length}</strong><span>courses started</span></p>
+            <p><strong>{begun} of {courses.length}</strong><span>courses joined</span></p>
           </div>
           <ol className="rm-mini">
             {roadmap.stages.map((stage, i) => (
@@ -213,38 +219,40 @@ export function RoadmapPath({ role }: { role: string | null }) {
           <div><dd>{roadmap.stages.length}</dd><dt>Stages</dt></div>
           <div><dd>{courses.length}</dd><dt>Courses</dt></div>
           <div><dd>{weeks}</dd><dt>Weeks</dt></div>
-          <div><dd>{skills}</dd><dt>Skills you’ll gain</dt></div>
+          <div><dd>{areas}</dd><dt>Skill areas</dt></div>
         </dl>
       </section>
 
       <ol className="rm-path">
         {roadmap.stages.map((stage, i) => {
-          const course = COURSES.find((c) => c.id === stage.courseId);
+          const program = programs.find((p) => p.id === stage.programId);
+          const meta = program ? programMeta(program, enrolledCohorts) : null;
           return (
             <li key={stage.id} id={`stage-${stage.id}`} className={`rm-stage is-${states[i]}`} aria-current={states[i] === 'current' ? 'step' : undefined}>
               <span className="rm-node" aria-hidden="true">{states[i] === 'done' ? <Icon name="check" size={18} /> : i + 1}</span>
               <div className="rm-stage-head">
-                <span className="dw-tag">{states[i] === 'done' && !stage.courseId ? 'Under way' : STATE_LABEL[states[i]]}</span>
+                <span className="dw-tag">{STATE_LABEL[states[i]]}</span>
                 <h2>{stage.name}</h2>
                 <p>{stage.body}</p>
               </div>
-              {course ? (
+              {program && meta ? (
                 <article className="rm-course">
-                  <div className="rm-thumb"><img src={`/images/people/${PATHWAYS[course.pathway].photo}.webp`} alt="" width={1200} height={1500} loading="lazy" decoding="async" /></div>
+                  <div className="rm-thumb"><img src={`/images/people/${PATHWAYS[pathwayOfProgram(program)].photo}.webp`} alt="" width={1200} height={1500} loading="lazy" decoding="async" /></div>
                   <div className="rm-course-body">
-                    <h3>{course.title}</h3>
-                    <p className="dw-meta">{course.provider}</p>
-                    <p>{course.summary}</p>
-                    <p className="dw-meta">{course.level} · {course.weeks} weeks · {course.format}</p>
-                    <ul className="dw-chips">{course.skills.map((s) => <li key={s}>{s}</li>)}</ul>
-                    <CourseAction course={course} />
+                    <h3>{program.title}</h3>
+                    {meta.place ? <p className="dw-meta">{meta.place}</p> : null}
+                    <p>{program.description}</p>
+                    <p className="dw-meta">{meta.line}</p>
+                    <ul className="dw-chips">{program.categories.map((c) => <li key={c.id}>{c.name}</li>)}</ul>
+                    <ProgramAction program={program} enrolled={enrolledCohorts} />
                   </div>
                 </article>
               ) : stage.action ? (
                 <div className="rm-course rm-step">
                   <div className="rm-course-body">
-                    <h3>{stage.id === 'verify' ? 'Submit your credentials for verification' : 'Share your verified profile'}</h3>
-                    <p>{stage.id === 'verify' ? 'Add the skills, certificates and roles you have earned. Each is checked before it appears publicly.' : 'One link for employers and recruiters, showing only what has been verified.'}</p>
+                    <h3>{stage.id === 'verify' ? 'Get your skills verified' : stage.id === 'share' ? 'Share your verified profile' : 'Find a course to start with'}</h3>
+                    <p>{stage.id === 'verify' ? 'Add your skills and upload the certificates that prove them. A reviewer checks each one before it appears publicly.'
+                      : stage.id === 'share' ? 'One link for employers and recruiters, showing only what has been verified.' : 'Every open course is listed with its next cohort.'}</p>
                     <a className="ui-button ui-button-ghost" href={stage.action.href}>{stage.action.label} <Icon name="arrow" size={16} /></a>
                   </div>
                 </div>
@@ -260,15 +268,14 @@ export function RoadmapPath({ role }: { role: string | null }) {
 // ---------------------------------------------------------------------------------------------
 // Credentials
 
-const TONE: Record<ClaimStatus, string> = { VERIFIED: 'is-verified', IN_REVIEW: 'is-review', TEST_DUE: 'is-needs' };
+const TONE: Record<ClaimStatus, string> = { VERIFIED: 'is-verified', IN_REVIEW: 'is-review', UNVERIFIED: 'is-needs' };
 
 function StatusTag({ status }: { status: ClaimStatus }) {
   return <span className={`dw-tag ${TONE[status]}`}>{status === 'VERIFIED' ? <Icon name="check" size={12} /> : null}{CLAIM_STATUS[status].label}</span>;
 }
 
 /** Home summary: how much is verified, and what is still hidden. */
-export function CredentialSummary() {
-  const { claims } = useJourney();
+export function CredentialSummary({ claims }: { claims: Claim[] }) {
   const counts = claimCounts(claims);
   return (
     <section className="dw-card" aria-labelledby="cred-heading">
@@ -287,9 +294,6 @@ export function CredentialSummary() {
   );
 }
 
-const blank = { type: 'SKILL', title: '', issuer: '', year: '', evidenceUrl: '', route: 'CERTIFICATE', fileName: '' };
-const ACTION: Record<ProofRoute, string> = { CERTIFICATE: 'Take the quiz', TEST: 'Take the skills test' };
-
 /** Where a credential is in verification: one segment per step, and the step it is waiting on. */
 function Tracker({ claim }: { claim: Claim }) {
   const steps = verificationSteps(claim);
@@ -303,195 +307,249 @@ function Tracker({ claim }: { claim: Claim }) {
   );
 }
 
-/** One question at a time. Answers are checked only at the end. */
-function Quiz({ claim, onDone, onClose }: { claim: Claim; onDone: (result: QuizResult) => void; onClose: () => void }) {
-  const assessment = useMemo(() => assessmentFor(claim), [claim.id, claim.route, claim.title]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [answers, setAnswers] = useState<(number | null)[]>(() => assessment.questions.map(() => null));
-  const [at, setAt] = useState(0);
-  const [result, setResult] = useState<QuizResult | null>(null);
-  const uid = useId();
-  const total = assessment.questions.length;
-  const question = assessment.questions[at];
-  const focusHeading = (el: HTMLHeadingElement | null) => el?.focus();
+async function sha256(file: File): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
 
-  if (result) {
-    const verified = result.passed && claim.route === 'TEST';
-    return (
-      <section className="dw-quiz" aria-labelledby={`${uid}-h`}>
-        <p className="dw-slate">{assessment.kind} · {claim.title}</p>
-        <p className="dw-score">{result.score} of {result.total}</p>
-        <h2 id={`${uid}-h`} tabIndex={-1} ref={focusHeading}>{!result.passed ? 'Not quite there yet.' : verified ? 'Passed. This skill is now verified.' : 'Passed. Your certificate is next.'}</h2>
-        <p>{!result.passed ? `You need ${assessment.passMark} of ${result.total} to pass. Nothing is shown publicly, and you can try again whenever you are ready.`
-          : verified ? 'It now appears on your public profile.'
-          : 'A reviewer will now check the certificate you uploaded. It appears on your public profile once that check is complete.'}</p>
-        <div className="dw-actions"><button type="button" className="ui-button ui-button-primary" onClick={onClose}>Back to credentials</button></div>
-      </section>
-    );
+/** Stores the file through a presigned upload. Without object storage configured (503) the
+ *  certificate is still sent with its fingerprint, so no key is returned. */
+async function uploadCertificate(file: File): Promise<{ ok: true; objectKey?: string } | { ok: false; message: string }> {
+  const presign = await request<{ objectKey: string; uploadUrl: string }>('/storage/presign-upload', {
+    method: 'POST', auth: true, body: { purpose: 'rpl-credential', filename: file.name, contentType: file.type, sizeBytes: file.size },
+  });
+  if (!presign.ok) return presign.status === 503 ? { ok: true } : { ok: false, message: presign.message };
+  try {
+    const put = await fetch(presign.data.uploadUrl, { method: 'PUT', headers: { 'content-type': file.type }, body: file });
+    if (!put.ok) return { ok: false, message: 'We couldn’t upload the file. Try again.' };
+  } catch {
+    return { ok: false, message: 'We couldn’t upload the file. Check your connection and try again.' };
   }
+  return { ok: true, objectKey: presign.data.objectKey };
+}
 
-  const finish = () => { const graded = gradeQuiz(assessment, answers); setResult(graded); onDone(graded); };
+function useRefresh() {
+  const router = useRouter();
+  const [refreshing, start] = useTransition();
+  return [refreshing, () => start(() => router.refresh())] as const;
+}
+
+/** Skills grouped by their taxonomy domain, in the API's order. */
+function byDomain(skills: TaxonomySkill[]): [string, TaxonomySkill[]][] {
+  const groups = new Map<string, TaxonomySkill[]>();
+  for (const s of skills) groups.set(s.domainName, [...(groups.get(s.domainName) ?? []), s]);
+  return [...groups.entries()];
+}
+
+function AddSkill({ taxonomy, have, onDone, onCancel }: { taxonomy: TaxonomySkill[]; have: string[]; onDone: (title: string) => void; onCancel: () => void }) {
+  const uid = useId();
+  const [skillId, setSkillId] = useState('');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const choices = byDomain(taxonomy.filter((t) => !have.includes(t.id)));
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!skillId) { setError('Choose a skill.'); return; }
+    if (note.trim().length > 500) { setError(null); setFailure('Keep the note to 500 characters.'); return; }
+    setError(null); setFailure(null); setPending(true);
+    const result = await request('/passport/skills', { method: 'POST', auth: true, body: { skillId, ...(note.trim() ? { evidenceNote: note.trim() } : {}) } });
+    setPending(false);
+    if (!result.ok) { setFailure(result.message); return; }
+    onDone(taxonomy.find((t) => t.id === skillId)?.name ?? 'The skill');
+  };
   return (
-    <section className="dw-quiz" aria-labelledby={`${uid}-h`}>
-      <div className="dw-quiz-top">
-        <p className="dw-slate">{assessment.kind} · {claim.title}</p>
-        <p className="dw-meta">Question {at + 1} of {total} · pass mark {assessment.passMark}</p>
+    <form method="post" className="ui-form" onSubmit={submit} noValidate>
+      {failure ? <Alert>{failure}</Alert> : null}
+      <div className={`ui-field${error ? ' has-error' : ''}`}>
+        <div className="ui-label-row"><label htmlFor={`${uid}-skill`}>Skill</label></div>
+        <select id={`${uid}-skill`} className="ui-input ui-select" value={skillId} onChange={(e) => setSkillId(e.target.value)}
+          aria-invalid={error ? true : undefined} aria-describedby={error ? `${uid}-skill-error` : undefined}>
+          <option value="">Choose a skill</option>
+          {choices.map(([domain, skills]) => (
+            <optgroup key={domain} label={domain}>{skills.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</optgroup>
+          ))}
+        </select>
+        {error ? <p className="ui-error" id={`${uid}-skill-error`}>{error}</p> : null}
       </div>
-      <div className="dw-meter" aria-hidden="true"><i style={{ width: `${((at + 1) / total) * 100}%` }} /></div>
-      <fieldset className="dw-answers" key={at}>
-        <legend><h2 id={`${uid}-h`} tabIndex={-1} ref={at ? focusHeading : undefined}>{question.q}</h2></legend>
-        {question.options.map((option, i) => (
-          <label key={option}>
-            <input type="radio" name={`${uid}-q${at}`} checked={answers[at] === i} onChange={() => setAnswers(answers.map((a, n) => (n === at ? i : a)))} />
-            <span>{option}</span>
-          </label>
-        ))}
-      </fieldset>
+      <div className="ui-field">
+        <div className="ui-label-row"><label htmlFor={`${uid}-note`}>Where you’ve used it (optional)</label></div>
+        <input id={`${uid}-note`} className="ui-input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="For example, two years splicing on FTTH rollouts" />
+      </div>
+      <p className="dw-testnote"><Icon name="info" size={18} /><span>A skill you add shows as <strong>not verified</strong> until a certificate that covers it is approved.</span></p>
       <div className="dw-actions">
-        <button type="button" className="ui-button ui-button-primary" disabled={answers[at] === null} onClick={() => (at === total - 1 ? finish() : setAt(at + 1))}>
-          {at === total - 1 ? 'Submit answers' : 'Next question'} <Icon name="arrow" size={16} />
-        </button>
-        {at > 0 ? <button type="button" className="ui-button ui-button-ghost" onClick={() => setAt(at - 1)}>Back</button> : null}
-        <button type="button" className="ui-link-button" onClick={onClose}>Leave and finish later</button>
+        <button type="submit" className="ui-button ui-button-primary" disabled={pending} aria-busy={pending}>{pending ? 'Adding…' : 'Add skill'} <Icon name="arrow" size={16} /></button>
+        <button type="button" className="ui-button ui-button-ghost" onClick={onCancel}>Cancel</button>
       </div>
-    </section>
+    </form>
   );
 }
 
-export function CredentialsManager() {
-  const { claims, addClaim, removeClaim, setClaim } = useJourney();
-  const [form, setForm] = useState(blank);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [added, setAdded] = useState<Claim | null>(null);
-  const [filter, setFilter] = useState<ClaimStatus | 'ALL'>('ALL');
-  const [taking, setTaking] = useState<string | null>(null);
-  const [fileKey, setFileKey] = useState(0);
-  const [adding, setAdding] = useState(false);
+function AddCertificate({ taxonomy, onDone, onCancel }: { taxonomy: TaxonomySkill[]; onDone: (title: string) => void; onCancel: () => void }) {
   const uid = useId();
-  const counts = claimCounts(claims);
-  const type = CLAIM_TYPES[form.type as ClaimType];
-  const shown = claims.filter((c) => filter === 'ALL' || c.status === filter);
-  const set = (key: keyof typeof blank) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
-  const active = claims.find((c) => c.id === taking);
+  const [form, setForm] = useState({ title: '', issuer: '', qualificationCode: '', issueDate: '' });
+  const [skillIds, setSkillIds] = useState<string[]>([]);
+  const [file, setFile] = useState<File | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [failure, setFailure] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
+  const toggle = (id: string) => setSkillIds((list) => (list.includes(id) ? list.filter((s) => s !== id) : [...list, id]));
 
-  // The Home page's "Add a credential" link lands here with #add: open the form straight away.
-  useEffect(() => { if (window.location.hash === '#add') setAdding(true); }, []);
-
-  if (active) {
-    return <Quiz key={active.id} claim={active} onDone={(result) => setClaim(applyResult(active, result))} onClose={() => setTaking(null)} />;
-  }
-
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const found = validateClaim(form);
+    const found = validateCertificate({ ...form, skillIds, file });
     setErrors(found);
-    if (Object.keys(found).length) { setAdded(null); return; }
-    const claim = newClaim(form, `c-${Date.now().toString(36)}`);
-    addClaim(claim);
-    setAdded(claim);
-    setForm({ ...blank, type: form.type, route: form.route });
-    setFileKey(fileKey + 1);
-    setFilter('ALL');
-    setAdding(false);
+    setFailure(null);
+    if (Object.keys(found).length || !file) return;
+    setPending(true);
+    const stored = await uploadCertificate(file);
+    if (!stored.ok) { setPending(false); setFailure(stored.message); return; }
+    const result = await request('/passport/credentials', {
+      method: 'POST', auth: true,
+      body: {
+        title: form.title.trim(), issuer: form.issuer.trim(), documentName: file.name, documentSha256: await sha256(file), mappedSkillIds: skillIds,
+        ...(form.qualificationCode.trim() ? { qualificationCode: form.qualificationCode.trim() } : {}),
+        ...(form.issueDate ? { issueDate: form.issueDate } : {}),
+        ...(stored.objectKey ? { objectKey: stored.objectKey } : {}),
+      },
+    });
+    setPending(false);
+    if (!result.ok) { setFailure(result.message); return; }
+    onDone(form.title.trim());
   };
 
-  const field = (key: 'title' | 'issuer' | 'year' | 'evidenceUrl', label: string, extra: { placeholder?: string; hint?: string; inputMode?: 'numeric' | 'url'; maxLength?: number } = {}) => {
+  const field = (key: keyof typeof form, label: string, extra: { placeholder?: string; type?: string; maxLength?: number; hint?: string } = {}) => {
     const id = `${uid}-${key}`;
     return (
       <div className={`ui-field${errors[key] ? ' has-error' : ''}`}>
         <div className="ui-label-row"><label htmlFor={id}>{label}</label></div>
-        <input id={id} className="ui-input" value={form[key]} onChange={set(key)} placeholder={extra.placeholder} inputMode={extra.inputMode} maxLength={extra.maxLength ?? 200}
+        <input id={id} type={extra.type ?? 'text'} className="ui-input" value={form[key]} onChange={set(key)} placeholder={extra.placeholder} maxLength={extra.maxLength}
           aria-invalid={errors[key] ? true : undefined} aria-describedby={errors[key] ? `${id}-error` : extra.hint ? `${id}-hint` : undefined} />
         {errors[key] ? <p className="ui-error" id={`${id}-error`}>{errors[key]}</p> : extra.hint ? <p className="ui-hint" id={`${id}-hint`}>{extra.hint}</p> : null}
       </div>
     );
   };
 
+  return (
+    <form method="post" className="ui-form" onSubmit={submit} noValidate>
+      {failure ? <Alert>{failure}</Alert> : null}
+      {field('title', 'Certificate name', { placeholder: 'For example, Cisco Certified Network Associate', maxLength: 160 })}
+      {field('issuer', 'Issued by', { placeholder: 'For example, Cisco Systems', maxLength: 120 })}
+      <div className="dw-two is-even">
+        {field('qualificationCode', 'Code (optional)', { placeholder: 'For example, CCNA', maxLength: 40 })}
+        {field('issueDate', 'Month issued (optional)', { type: 'month' })}
+      </div>
+      <fieldset className={`cr-skills${errors.skills ? ' has-error' : ''}`} aria-describedby={errors.skills ? `${uid}-skills-error` : `${uid}-skills-hint`}>
+        <legend>Skills this certificate covers</legend>
+        <p className="ui-hint" id={`${uid}-skills-hint`}>Choose up to 10. Each one is verified when the certificate is approved.</p>
+        {byDomain(taxonomy).map(([domain, skills]) => (
+          <div key={domain} className="cr-skill-group">
+            <p className="dw-slate">{domain}</p>
+            {skills.map((s) => (
+              <div key={s.id} className="ui-check">
+                <input type="checkbox" id={`${uid}-sk-${s.id}`} checked={skillIds.includes(s.id)} onChange={() => toggle(s.id)} />
+                <span className="ui-check-box" aria-hidden="true"><Icon name="check" size={14} /></span>
+                <label htmlFor={`${uid}-sk-${s.id}`}>{s.name}</label>
+              </div>
+            ))}
+          </div>
+        ))}
+        {errors.skills ? <p className="ui-error" id={`${uid}-skills-error`} role="alert">{errors.skills}</p> : null}
+      </fieldset>
+      <div className={`dw-upload${errors.file ? ' has-error' : ''}`}>
+        <label htmlFor={`${uid}-file`} className="ui-label-row"><span>Upload your certificate</span></label>
+        <input id={`${uid}-file`} type="file" accept={UPLOAD_TYPES.join(',')} aria-describedby={`${uid}-file-hint`} aria-invalid={errors.file ? true : undefined}
+          onChange={(e) => { setErrors({ ...errors, file: '' }); setFile(e.target.files?.[0] ?? null); }} />
+        <p className="ui-hint" id={`${uid}-file-hint`}>PDF, JPG or PNG, up to {MAX_UPLOAD_BYTES / 1024 / 1024} MB. Only DBI reviewers can open it.</p>
+        {errors.file ? <p className="ui-error" role="alert">{errors.file}</p> : null}
+      </div>
+      <div className="dw-actions">
+        <button type="submit" className="ui-button ui-button-primary" disabled={pending} aria-busy={pending}>{pending ? 'Sending…' : 'Send for review'} <Icon name="arrow" size={16} /></button>
+        <button type="button" className="ui-button ui-button-ghost" onClick={onCancel}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+export function CredentialsManager({ claims, taxonomy, skillIds }: { claims: Claim[]; taxonomy: TaxonomySkill[]; skillIds: string[] }) {
+  const [refreshing, refresh] = useRefresh();
+  const [type, setType] = useState<ClaimType>('SKILL');
+  const [added, setAdded] = useState<{ title: string; type: ClaimType } | null>(null);
+  const [filter, setFilter] = useState<ClaimStatus | 'ALL'>('ALL');
+  const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const counts = claimCounts(claims);
+  const shown = claims.filter((c) => filter === 'ALL' || c.status === filter);
+
+  // The Home page's "Add a credential" link lands here with #add: open the form straight away.
+  useEffect(() => { if (window.location.hash === '#add') setAdding(true); }, []);
+
+  const done = (title: string) => { setAdded({ title, type }); setAdding(false); setFilter('ALL'); refresh(); };
+  const remove = async (claim: Claim) => {
+    setRemoving(claim.id);
+    setFailure(null);
+    const result = await request(`/passport/${claim.source === 'skill' ? 'skills' : 'credentials'}/${encodeURIComponent(claim.id)}`, { method: 'DELETE', auth: true });
+    setRemoving(null);
+    if (!result.ok) setFailure(result.message);
+    else refresh();
+  };
+
   if (adding) {
     return (
       <section id="add" className="dw-card cr-form" aria-labelledby="add-heading">
-        <div className="dw-head"><h2 id="add-heading">Add a credential</h2><button type="button" className="ui-link-button" onClick={() => { setAdding(false); setErrors({}); }}>Cancel</button></div>
-        <form method="post" className="ui-form" onSubmit={submit} noValidate>
-          <fieldset className="dw-types">
-            <legend>What are you adding?</legend>
-            {(Object.keys(CLAIM_TYPES) as ClaimType[]).map((t) => (
-              <label key={t} className="dw-type">
-                <input type="radio" name="type" value={t} checked={form.type === t} onChange={set('type')} />
-                <span>{CLAIM_TYPES[t].label}</span>
-              </label>
-            ))}
-          </fieldset>
-          {field('title', 'Name', { placeholder: type.titleHint, maxLength: 120 })}
-          <div className="dw-two">
-            {field('issuer', type.issuerLabel, { maxLength: 120 })}
-            {field('year', 'Year', { placeholder: '2026', inputMode: 'numeric', maxLength: 4 })}
-          </div>
-
-          <fieldset className="dw-pickroute">
-            <legend>Do you have a certificate or document for this?</legend>
-            {(Object.keys(ROUTES) as ProofRoute[]).map((r) => (
-              <label key={r}>
-                <input type="radio" name="route" value={r} checked={form.route === r} onChange={(e) => { setErrors({}); setForm({ ...form, route: e.target.value }); }} />
-                <strong>{ROUTES[r].label}</strong><span>{ROUTES[r].hint}</span>
-              </label>
-            ))}
-          </fieldset>
-
-          {form.route === 'CERTIFICATE' ? (
-            <>
-              <div className={`dw-upload${errors.proof ? ' has-error' : ''}`}>
-                <label htmlFor={`${uid}-file`} className="ui-label-row"><span>Upload your certificate</span></label>
-                <input key={fileKey} id={`${uid}-file`} type="file" accept=".pdf,.png,.jpg,.jpeg" aria-describedby={`${uid}-file-hint`} aria-invalid={errors.proof ? true : undefined}
-                  onChange={(e) => { setErrors({}); setForm({ ...form, fileName: e.target.files?.[0]?.name ?? '' }); }} />
-                <p className="ui-hint" id={`${uid}-file-hint`}>PDF, JPG or PNG. A reference letter works for a role.</p>
-                {errors.proof ? <p className="ui-error" role="alert">{errors.proof}</p> : null}
-              </div>
-              {field('evidenceUrl', 'Or a link to it (optional)', { placeholder: 'https://', inputMode: 'url' })}
-            </>
-          ) : (
-            <p className="dw-testnote"><Icon name="info" size={18} /><span>You’ll take a <strong>skills test</strong> of {assessmentFor({ route: 'TEST', title: form.title }).questions.length} questions. Pass it and this is verified, with no certificate needed.</span></p>
-          )}
-          <div className="dw-actions">
-            <button type="submit" className="ui-button ui-button-primary">Add credential <Icon name="arrow" size={16} /></button>
-            <button type="button" className="ui-button ui-button-ghost" onClick={() => { setAdding(false); setErrors({}); }}>Cancel</button>
-          </div>
-        </form>
+        <div className="dw-head"><h2 id="add-heading">Add a credential</h2><button type="button" className="ui-link-button" onClick={() => setAdding(false)}>Cancel</button></div>
+        <fieldset className="dw-types">
+          <legend>What are you adding?</legend>
+          {(Object.keys(CLAIM_TYPES) as ClaimType[]).map((t) => (
+            <label key={t} className="dw-type">
+              <input type="radio" name="type" value={t} checked={type === t} onChange={() => setType(t)} />
+              <span>{CLAIM_TYPES[t].label}</span>
+            </label>
+          ))}
+        </fieldset>
+        {type === 'SKILL'
+          ? <AddSkill taxonomy={taxonomy} have={skillIds} onDone={done} onCancel={() => setAdding(false)} />
+          : <AddCertificate taxonomy={taxonomy} onDone={done} onCancel={() => setAdding(false)} />}
       </section>
     );
   }
 
   return (
-    <div className="dw-stack">
+    <div className="dw-stack" aria-busy={refreshing}>
       <div className="cr-bar">
         <dl className="cr-stats">
-          {(['VERIFIED', 'IN_REVIEW', 'TEST_DUE'] as const).map((s) => <div key={s}><dd>{counts[s]}</dd><dt>{CLAIM_STATUS[s].label}</dt></div>)}
+          {(['VERIFIED', 'IN_REVIEW', 'UNVERIFIED'] as const).map((s) => <div key={s}><dd>{counts[s]}</dd><dt>{CLAIM_STATUS[s].label}</dt></div>)}
         </dl>
         <button type="button" className="ui-button ui-button-primary" onClick={() => { setAdded(null); setAdding(true); }}><Icon name="plus" size={16} /> Add credential</button>
       </div>
 
       {added ? (
         <Alert tone="success">
-          <strong>{added.title}</strong> was added. {added.route === 'CERTIFICATE' ? 'Take the short quiz to send your certificate for checking.' : 'Take the skills test to get it verified.'}{' '}
-          <button type="button" className="ui-link-button" onClick={() => setTaking(added.id)}>{ACTION[added.route]}</button>
+          <strong>{added.title}</strong> was {added.type === 'SKILL' ? 'added. Upload a certificate that covers it to get it verified.' : 'sent for review. A DBI reviewer will check it, and the skills it covers are verified once it is approved.'}
         </Alert>
       ) : null}
+      {failure ? <Alert>{failure}</Alert> : null}
 
       <section className="dw-card cr-list" aria-labelledby="list-heading">
         <div className="cr-list-head">
           <h2 id="list-heading">Your credentials</h2>
           <div className="dw-filters" role="radiogroup" aria-label="Filter credentials by status">
-            {(['ALL', 'VERIFIED', 'IN_REVIEW', 'TEST_DUE'] as const).map((s) => (
+            {(['ALL', 'VERIFIED', 'IN_REVIEW', 'UNVERIFIED'] as const).map((s) => (
               <button key={s} type="button" role="radio" aria-checked={filter === s} className="dw-filter" onClick={() => setFilter(s)}>
                 {s === 'ALL' ? `All · ${claims.length}` : `${CLAIM_STATUS[s].label} · ${counts[s]}`}
               </button>
             ))}
           </div>
         </div>
-        {shown.length === 0 ? <p className="dw-meta cr-empty">Nothing here yet.</p> : (
+        {shown.length === 0 ? <p className="dw-meta cr-empty">{claims.length ? 'Nothing here yet.' : 'Add the skills you have and the certificates that prove them.'}</p> : (
           <>
             <div className="cr-cols" aria-hidden="true"><span>Credential</span><span>Verification</span><span>Status</span><span /></div>
             <ul className="cr-rows">
               {shown.map((c) => (
-                <li key={c.id}>
+                <li key={`${c.source}-${c.id}`}>
                   <div className="cr-main">
                     <h3>{c.title}</h3>
                     <p className="dw-meta">{[CLAIM_TYPES[c.type].label, c.issuer, c.year].filter(Boolean).join(' · ')}</p>
@@ -500,9 +558,10 @@ export function CredentialsManager() {
                   <Tracker claim={c} />
                   <div className="cr-status"><StatusTag status={c.status} /></div>
                   <div className="cr-act">
-                    {c.status === 'TEST_DUE' ? <button type="button" className="ui-button ui-button-primary" onClick={() => setTaking(c.id)}>{c.quiz ? 'Try again' : ACTION[c.route]}</button> : null}
-                    {c.status === 'VERIFIED' ? <span className="dw-meta"><Icon name="eye" size={14} /> On your profile</span>
-                      : <button type="button" className="ui-link-button" onClick={() => removeClaim(c.id)} aria-label={`Remove ${c.title}`}>Remove</button>}
+                    {c.status === 'VERIFIED' && c.type === 'SKILL' ? <span className="dw-meta"><Icon name="eye" size={14} /> On your profile</span> : null}
+                    {c.status !== 'VERIFIED' ? (
+                      <button type="button" className="ui-link-button" onClick={() => remove(c)} disabled={removing === c.id} aria-label={`Remove ${c.title}`}>{removing === c.id ? 'Removing…' : 'Remove'}</button>
+                    ) : null}
                   </div>
                 </li>
               ))}
@@ -515,12 +574,12 @@ export function CredentialsManager() {
         <summary>How verification works</summary>
         <div className="dw-routes">
           <div className="dw-route">
-            <h3>With a certificate</h3>
-            <p className="dw-meta">Upload it, take a short quiz, and a reviewer checks the certificate. Then it is verified.</p>
+            <h3>Skills</h3>
+            <p className="dw-meta">Add the skills you have. They stay hidden from your public profile until something proves them.</p>
           </div>
           <div className="dw-route">
-            <h3>Without a certificate</h3>
-            <p className="dw-meta">Take a skills test. Pass it and the skill is verified, exactly the same on your profile.</p>
+            <h3>Certificates</h3>
+            <p className="dw-meta">Upload a certificate and pick the skills it covers. A DBI reviewer checks it, and once it is approved those skills are verified and shown.</p>
           </div>
         </div>
       </details>
@@ -529,9 +588,9 @@ export function CredentialsManager() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Public profile: preview and share
+// Public profile: preview, who can see it, and sharing
 
-function ShareLink({ handle }: { handle: string }) {
+function ShareLink({ handle, visibility }: { handle: string; visibility: Visibility }) {
   const [copied, setCopied] = useState(false);
   const path = `/league/${handle}`;
   const copy = async () => {
@@ -542,40 +601,68 @@ function ShareLink({ handle }: { handle: string }) {
       <p className="dw-share-url"><Icon name="lock" size={14} /><span>{path}</span></p>
       <button type="button" className="ui-button ui-button-primary" onClick={copy}>{copied ? 'Link copied' : 'Copy link'}</button>
       <a className="ui-button ui-button-ghost" href={path} target="_blank" rel="noreferrer">Open public page</a>
-      <span className="dw-live" role="status">{copied ? 'Profile link copied to your clipboard.' : ''}</span>
+      <span className="dw-live" role="status">{copied ? 'Profile link copied to your clipboard.' : visibility === 'PRIVATE' ? 'Your profile is set to only you, so the link shows nothing to others.' : ''}</span>
     </div>
   );
 }
 
 /** Home card: a one-glance pointer to the public profile. */
-export function ProfileTeaser({ handle }: { handle: string }) {
-  const { claims } = useJourney();
-  const counts = claimCounts(claims);
+export function ProfileTeaser({ handle, visibility, claims }: { handle: string; visibility: Visibility; claims: Claim[] }) {
+  const shown = publicClaims(claims.filter((c) => c.type === 'SKILL')).length;
   return (
     <section className="dw-card" aria-labelledby="teaser-heading">
       <div className="dw-head"><h2 id="teaser-heading">Your public profile</h2><a className="dw-link" href="/talent/profile">Preview <Icon name="arrow" size={14} /></a></div>
-      <p>One link you can share anywhere. It shows only what has been verified: <strong>{counts.VERIFIED}</strong> of your {claims.length} credentials today.</p>
-      <ShareLink handle={handle} />
+      <p>One link you can share anywhere. It shows only what has been verified: <strong>{shown}</strong> {shown === 1 ? 'skill' : 'skills'} today.</p>
+      <ShareLink handle={handle} visibility={visibility} />
     </section>
   );
 }
 
-export function ProfilePreview({ name, headline, location, initials, handle }: { name: string; headline: string | null; location: string | null; initials: string; handle: string }) {
-  const { claims } = useJourney();
-  const counts = claimCounts(claims);
-  const hidden = counts.IN_REVIEW + counts.TEST_DUE;
+function VisibilityPicker({ visibility }: { visibility: Visibility }) {
+  const [refreshing, refresh] = useRefresh();
+  const [value, setValue] = useState(visibility);
+  const [failure, setFailure] = useState<string | null>(null);
+  const change = async (next: Visibility) => {
+    const before = value;
+    setValue(next);
+    setFailure(null);
+    const result = await request('/passport/visibility', { method: 'PATCH', auth: true, body: { visibility: next } });
+    if (!result.ok) { setValue(before); setFailure(result.message); return; }
+    refresh();
+  };
+  return (
+    <fieldset className="dw-pickroute dw-visibility" aria-busy={refreshing}>
+      <legend>Who can open your link</legend>
+      {VISIBILITY.map((v) => (
+        <label key={v.value}>
+          <input type="radio" name="visibility" value={v.value} checked={value === v.value} onChange={() => change(v.value)} />
+          <strong>{v.label}</strong><span>{v.hint}</span>
+        </label>
+      ))}
+      {failure ? <Alert>{failure}</Alert> : null}
+    </fieldset>
+  );
+}
+
+export function ProfilePreview({ name, headline, location, initials, handle, visibility, claims }: {
+  name: string; headline: string | null; location: string | null; initials: string; handle: string; visibility: Visibility; claims: Claim[];
+}) {
+  // The public page lists verified skills (certificates verify skills), so the preview shows the same.
+  const skills = claims.filter((c) => c.type === 'SKILL');
+  const hidden = claims.filter((c) => c.status !== 'VERIFIED').length;
   return (
     <div className="dw-stack">
       <section className="dw-card" aria-labelledby="share-heading">
         <h2 id="share-heading">Share your profile</h2>
-        <p className="dw-meta">Anyone with this link sees the page below. It never shows your email or phone number.</p>
-        <ShareLink handle={handle} />
+        <p className="dw-meta">People who can open this link see the page below. It never shows your email or phone number.</p>
+        <VisibilityPicker visibility={visibility} />
+        <ShareLink handle={handle} visibility={visibility} />
         {hidden ? (
           <Alert tone="info">{hidden} of your credentials {hidden === 1 ? 'is' : 'are'} hidden because {hidden === 1 ? 'it is' : 'they are'} not verified yet. <a href="/talent/credentials">Review them</a></Alert>
         ) : null}
       </section>
       <div className="dw-preview" aria-label="Preview of your public profile">
-        <ProfileCard name={name} headline={headline} location={location} claims={claims} initials={initials} handle={handle} />
+        <ProfileCard name={name} headline={headline} location={location} claims={skills} initials={initials} handle={handle} />
       </div>
     </div>
   );

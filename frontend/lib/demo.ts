@@ -5,10 +5,10 @@
 // backend (database, email delivery). Production builds never enable it: DEMO_ENABLED is false
 // there, demo tokens are ignored and every request goes to the real API.
 
-import { ASSESSMENTS, COURSES, OPPORTUNITIES, TAXONOMY } from './demo-catalog';
+import { PROGRAMS, TAXONOMY } from './demo-catalog';
 import { DEMO_ENABLED, demoClaims as claimsOf, isDemoToken } from './demo-gate';
 import { STATES, lgasFor, stateSlug } from './nigeria';
-import type { PassportSkill, Visibility } from './talent';
+import type { CredentialItem, PassportSkillView, Visibility } from './talent';
 
 type AccountType = 'TALENT' | 'ORGANIZATION_REPRESENTATIVE';
 type Role = 'OWNER' | 'ADMIN' | 'RECRUITER' | 'REVIEWER';
@@ -20,8 +20,8 @@ type DemoAccount = {
   id: string; email: string; accountType: AccountType; mfaEnabled: boolean; createdAt: string;
   profile: { displayName: string | null; location: string | null } & Partial<Record<(typeof PERSONAL)[number], string | null>>;
   onboarding: { primaryGoal: string | null; persona: string | null; targetOccupation: string | null; step: string; completedAt: string | null };
-  passport: { handle: string; visibility: Visibility; skills: PassportSkill[] };
-  applied: string[];
+  passport: { handle: string; visibility: Visibility; skills: PassportSkillView[]; credentials: CredentialItem[] };
+  enrolled: string[];
 };
 
 const PERSONAL = ['firstName', 'otherNames', 'surname', 'dateOfBirth', 'gender', 'maritalStatus', 'stateOfOrigin', 'lgaOfOrigin', 'stateOfResidence'] as const;
@@ -43,8 +43,8 @@ export function demoTokens(email: string, accountType?: AccountType) {
       id: idFor(`${email}:${type}`), email, accountType: type, mfaEnabled: false, createdAt: new Date().toISOString(),
       profile: { displayName: null, location: null },
       onboarding: { primaryGoal: null, persona: null, targetOccupation: null, step: 'GOAL', completedAt: null },
-      passport: { handle: `${email.split('@')[0].toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 24)}-${Math.random().toString(36).slice(2, 6)}`, visibility: 'PRIVATE', skills: [] },
-      applied: [],
+      passport: { handle: `${email.split('@')[0].toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 24)}-${Math.random().toString(36).slice(2, 6)}`, visibility: 'PUBLIC', skills: [], credentials: [] },
+      enrolled: [],
     });
   }
   const account = store.accounts.get(email)!;
@@ -65,7 +65,7 @@ const ok = (data: unknown = {}, status = 200): Result => ({ ok: true, status, da
 const fail = (status: number, message: string): Result => ({ ok: false, status, message });
 
 function me(account: DemoAccount) {
-  const { passport: _passport, applied: _applied, ...rest } = account;
+  const { passport: _passport, enrolled: _enrolled, ...rest } = account;
   const memberships = [...store.orgs.values()].flatMap((org) => org.members.filter((m) => m.userId === account.id)
     .map((m) => ({ organizationId: org.id, name: org.name, verificationStatus: org.verificationStatus, role: m.role })));
   const complete = Boolean((account.profile.displayName || account.profile.firstName) && account.onboarding.primaryGoal && account.onboarding.targetOccupation);
@@ -96,10 +96,14 @@ export function demoResponse(path: string, method: string, body: unknown, token:
 
   if (path.startsWith('/passport/public/')) {
     const owner = [...store.accounts.values()].find((a) => path.endsWith(`/${a.passport.handle}`));
-    if (!owner || owner.passport.visibility !== 'PUBLIC') return fail(404, 'This passport is private or does not exist.');
-    return ok({ handle: owner.passport.handle, displayName: owner.profile.displayName, headline: owner.onboarding.targetOccupation,
-      location: owner.profile.location, skills: owner.passport.skills.map(({ name, domain, evidenceTier }) => ({ name, domain, evidenceTier })) });
+    if (!owner) return fail(404, 'Digital Skills Passport not found');
+    if (owner.passport.visibility !== 'PUBLIC' && claimsOf(token)?.email !== owner.email) return fail(403, 'This Digital Skills Passport is restricted');
+    return ok({ handle: owner.passport.handle, displayName: owner.profile.displayName, headline: null, location: owner.profile.location,
+      targetOccupation: owner.onboarding.targetOccupation, visibility: owner.passport.visibility,
+      skills: owner.passport.skills.map(({ id: _id, selfRating: _s, evidenceNote: _e, ...rest }) => rest) });
   }
+  if (path === '/programs' && method === 'GET') return ok({ total: PROGRAMS.length, programs: PROGRAMS });
+  if (path.startsWith('/taxonomy/skills')) return ok({ version: 'v1', skills: TAXONOMY });
 
   if (path === '/locations/states' && method === 'GET') {
     return ok({ total: STATES.length, states: STATES.map((name) => ({ code: stateSlug(name), name, lgaCount: lgasFor(name).length, lgas: [...lgasFor(name)] })) });
@@ -135,43 +139,74 @@ export function demoResponse(path: string, method: string, body: unknown, token:
   if (path === '/auth/mfa/verify') { account.mfaEnabled = true; return ok({ enabled: true }); } // any 6-digit code works in the demo
 
   // Passport and skills (PLAN-0002)
-  if (path === '/passport/me' && method === 'GET') return ok(account.passport);
+  const passportOf = (a: DemoAccount) => ({ handle: a.passport.handle, displayName: a.profile.displayName, headline: null, location: a.profile.location,
+    targetOccupation: a.onboarding.targetOccupation, passportVisibility: a.passport.visibility, completionPercent: 50,
+    skills: a.passport.skills, credentials: a.passport.credentials, qrVerificationPath: `/p/${a.passport.handle}` });
+  if (path === '/passport/me' && method === 'GET') return ok(passportOf(account));
   if (path === '/passport/visibility' && method === 'PATCH') {
-    if (!['PRIVATE', 'EMPLOYERS_ONLY', 'PUBLIC'].includes(String(input.visibility))) return fail(400, 'Choose who can see your passport.');
+    if (!['PRIVATE', 'EMPLOYERS_ONLY', 'PUBLIC'].includes(String(input.visibility))) return fail(400, 'visibility must be one of the following values: PUBLIC, EMPLOYERS_ONLY, PRIVATE');
     account.passport.visibility = input.visibility as Visibility;
-    return ok(account.passport);
+    return ok({ visibility: account.passport.visibility });
   }
   if (path === '/passport/skills' && method === 'POST') {
-    const skill = TAXONOMY.find((t) => t.id === input.skillId || t.name.toLowerCase() === String(input.name ?? '').toLowerCase());
-    const name = skill?.name ?? String(input.name ?? '').trim();
-    if (!name) return fail(400, 'Choose a skill.');
-    if (account.passport.skills.some((s) => s.name.toLowerCase() === name.toLowerCase())) return fail(409, 'Already on your passport.');
-    const evidenceUrl = typeof input.evidenceUrl === 'string' && input.evidenceUrl ? input.evidenceUrl : null;
-    const added: PassportSkill = { id: `ps-${Math.random().toString(36).slice(2, 10)}`, skillId: skill?.id ?? 'custom', name, domain: skill?.domain ?? 'Other',
-      evidenceTier: 'DECLARED', confidence: evidenceUrl ? 'PROVISIONAL' : 'INSUFFICIENT_EVIDENCE', proficiency: null, evidenceUrl, addedAt: now };
+    const skill = TAXONOMY.find((t) => t.id === input.skillId);
+    if (!skill) return fail(404, 'Taxonomy skill not found');
+    const evidenceNote = typeof input.evidenceNote === 'string' && input.evidenceNote.trim() ? input.evidenceNote.trim() : null;
+    const existing = account.passport.skills.find((s) => s.skillId === skill.id);
+    if (existing) { existing.evidenceNote = evidenceNote; return ok(existing, 201); }
+    const added: PassportSkillView = { id: `20000000-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, '0')}`, skillId: skill.id, skillSlug: skill.slug,
+      skillName: skill.name, domainName: skill.domainName, safetyCritical: false, evidenceTier: 'DECLARED', confidence: 'INSUFFICIENT_EVIDENCE', proficiency: null,
+      selfRating: null, verificationSource: 'NONE', verifiedLabel: null, evidenceNote };
     account.passport.skills.push(added);
     return ok(added, 201);
   }
   const skillMatch = path.match(/^\/passport\/skills\/([^/]+)$/);
   if (skillMatch && method === 'DELETE') {
-    account.passport.skills = account.passport.skills.filter((s) => s.id !== decodeURIComponent(skillMatch[1]));
-    return ok();
+    const id = decodeURIComponent(skillMatch[1]);
+    if (!account.passport.skills.some((s) => s.id === id)) return fail(404, 'Passport skill not found');
+    account.passport.skills = account.passport.skills.filter((s) => s.id !== id);
+    return ok({ deleted: true, id });
   }
-  if (path.startsWith('/taxonomy/skills')) return ok(TAXONOMY);
+  if (path === '/passport/credentials' && method === 'GET') return ok(account.passport.credentials);
+  if (path === '/passport/credentials' && method === 'POST') {
+    const ids = Array.isArray(input.mappedSkillIds) ? input.mappedSkillIds.map(String) : [];
+    if (!ids.length || ids.some((id) => !TAXONOMY.some((t) => t.id === id))) return fail(400, 'One or more mappedSkillIds do not exist in the taxonomy');
+    if (!/^[a-f0-9]{64}$/.test(String(input.documentSha256))) return fail(400, 'documentSha256 must match /^[a-f0-9]{64}$/ regular expression');
+    const item: CredentialItem = { id: `30000000-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, '0')}`, title: String(input.title ?? '').trim(),
+      qualificationCode: (input.qualificationCode as string) || null, issuer: String(input.issuer ?? '').trim(), documentName: String(input.documentName ?? ''),
+      issueDate: (input.issueDate as string) || null, expiryDate: null, mappedSkillIds: ids, rplStatus: 'PENDING', decisionReason: null, createdAt: now };
+    account.passport.credentials.unshift(item);
+    return ok(item, 201);
+  }
+  const credentialMatch = path.match(/^\/passport\/credentials\/([^/]+)$/);
+  if (credentialMatch && method === 'DELETE') {
+    const id = decodeURIComponent(credentialMatch[1]);
+    if (!account.passport.credentials.some((c) => c.id === id)) return fail(404, 'Credential wallet item not found');
+    account.passport.credentials = account.passport.credentials.filter((c) => c.id !== id);
+    return ok({ deleted: true, id });
+  }
+  // The demo has no object storage, like an API without it configured.
+  if (path === '/storage/presign-upload') return fail(503, 'Object storage is not configured');
 
-  // Diagnostics and opportunities (PLAN-0003), learning catalogue (PLAN-0004)
-  if (path === '/assessments' && method === 'GET') return ok(ASSESSMENTS);
-  if (path === '/opportunities' && method === 'GET') return ok(OPPORTUNITIES.map((o) => ({ ...o, applied: account.applied.includes(o.id) })));
-  const applyMatch = path.match(/^\/opportunities\/([^/]+)\/apply$/);
-  if (applyMatch && method === 'POST') {
-    const id = decodeURIComponent(applyMatch[1]);
-    if (!OPPORTUNITIES.some((o) => o.id === id)) return fail(404, 'This role is no longer open.');
-    if (input.disclosureConsent !== true) return fail(400, 'Confirm what the employer will see.');
-    if (account.applied.includes(id)) return fail(409, 'You’ve already applied.');
-    account.applied.push(id);
-    return ok({ applied: true }, 201);
+  // Courses (programs and cohorts)
+  if (path === '/talent/courses/me' && method === 'GET') {
+    const cohorts = PROGRAMS.flatMap((p) => p.cohorts.map((c) => ({ program: p, cohort: c })));
+    return ok({
+      coursesTaken: cohorts.filter(({ cohort }) => account.enrolled.includes(cohort.id)).map(({ program, cohort }) => ({
+        enrollmentId: `enr-${cohort.id}`, status: 'ENROLLED', enrolledAt: now, completedAt: null,
+        cohort: { id: cohort.id, title: cohort.title, status: cohort.status, startDate: cohort.startDate, endDate: cohort.endDate, state: cohort.state, lga: cohort.lga, venue: cohort.venue },
+        program: { id: program.id, title: program.title }, sponsor: null,
+      })),
+      upcomingCourses: PROGRAMS.filter((p) => p.cohorts.some((c) => c.status === 'UPCOMING')),
+    });
   }
-  if (path === '/learning/courses' && method === 'GET') return ok(COURSES);
+  const enrolMatch = path.match(/^\/talent\/courses\/([^/]+)\/enroll$/);
+  if (enrolMatch && method === 'POST') {
+    const id = decodeURIComponent(enrolMatch[1]);
+    if (!PROGRAMS.some((p) => p.cohorts.some((c) => c.id === id))) return fail(404, 'Cohort not found');
+    if (!account.enrolled.includes(id)) account.enrolled.push(id);
+    return ok({ id: `enr-${id}`, cohortId: id, userId: account.id, status: 'ENROLLED' });
+  }
 
   const mine = () => [...store.orgs.values()].filter((org) => org.members.some((m) => m.userId === account.id));
 

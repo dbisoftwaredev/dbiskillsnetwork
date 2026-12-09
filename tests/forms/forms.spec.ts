@@ -485,3 +485,158 @@ test.describe('organization workspace', () => {
     await expect(page.getByText('Only owners and admins can invite teammates.')).toBeVisible();
   });
 });
+
+test.describe('talent workspace reads and writes the API', () => {
+  const DATA_COHORT = '11111111-1111-4111-8111-111111111111';
+
+  /** Calls the mock directly as the signed-in person (for the reviewer's decision, which happens in the admin console). */
+  async function asPerson(page: Page, path: string, body: unknown) {
+    const token = (await page.context().cookies()).find((c) => c.name === 'dbi_access')?.value;
+    const response = await page.request.post(`${MOCK}/api/v1${path}`, { data: body, headers: { authorization: `Bearer ${token}` } });
+    expect(response.ok()).toBe(true);
+    return response.json();
+  }
+
+  test('courses come from GET /programs; enrolling posts to the cohort and stays enrolled', async ({ page }) => {
+    await signIn(page, address('ready'), '/talent/courses');
+    await expect(page.getByRole('status').filter({ hasText: /courses?$/ })).toHaveText('2 courses');
+    const cards = page.locator('.dw-course');
+    await expect(cards.first().getByRole('heading')).toHaveText('Data Analytics Bootcamp'); // fits a Data Analyst, so it comes first
+    await expect(cards.first().getByText('On your roadmap')).toBeVisible();
+    await expect(cards.first().getByText('Foundation · 1 Dec 2026 – 26 Jan 2027 · Under way')).toBeVisible();
+
+    const [enrolled] = await Promise.all([reply(page, 'POST', `/talent/courses/${DATA_COHORT}/enroll`), cards.first().getByRole('button', { name: 'Enrol now' }).click()]);
+    expect(enrolled.status()).toBe(200);
+    expect(enrolled.request().postDataJSON()).toEqual({});
+    await expect(cards.first().getByText('Enrolled')).toBeVisible();
+
+    await open(page, '/talent/courses');
+    await expect(page.locator('.dw-course').first().getByText('Enrolled')).toBeVisible();
+    await page.getByRole('radio', { name: 'Fibre Optics & Transmission' }).click();
+    await expect(page.locator('.dw-course')).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Join the next cohort' })).toBeVisible();
+  });
+
+  test('home and the roadmap recommend the course that fits, and show progress once joined', async ({ page }) => {
+    await signIn(page, address('ready'));
+    const hero = page.locator('section[aria-labelledby="roadmap-heading"]');
+    await expect(hero.getByText('Data Analytics Bootcamp')).toBeVisible();
+    await expect(page.getByText('0 of 0 verified')).toBeVisible();
+    const [enrolled] = await Promise.all([reply(page, 'POST', `/talent/courses/${DATA_COHORT}/enroll`), hero.getByRole('button', { name: 'Enrol now' }).click()]);
+    expect(enrolled.status()).toBe(200);
+    await expect(hero.getByRole('heading', { level: 2 })).toHaveText('Your path to Data Analyst');
+    await expect(hero.getByText('Get verified')).toBeVisible(); // the next stage, after re-reading /talent/courses/me
+
+    await open(page, '/talent/roadmap');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Become a Data Analyst');
+    await expect(page.getByText('1 of 1')).toBeVisible();
+    await expect(page.locator('#stage-learn-1').getByText('Enrolled')).toBeVisible();
+  });
+
+  test('skills and certificates: added, uploaded, reviewed, removed, and only verified ones are public', async ({ page, browser }) => {
+    const email = address('ready');
+    await signIn(page, email, '/talent/credentials');
+    await expect(page.getByText('Add the skills you have and the certificates that prove them.')).toBeVisible();
+
+    // A skill from the taxonomy.
+    await page.getByRole('button', { name: 'Add credential' }).click();
+    await page.getByRole('button', { name: 'Add skill' }).click();
+    await expect(page.getByText('Choose a skill.')).toBeVisible();
+    await page.getByRole('combobox', { name: 'Skill' }).selectOption({ label: 'Data dashboards' });
+    const [skill] = await Promise.all([reply(page, 'POST', '/passport/skills'), page.getByRole('button', { name: 'Add skill' }).click()]);
+    expect(skill.status()).toBe(201);
+    expect(skill.request().postDataJSON()).toEqual({ skillId: '33333333-3333-4333-8333-000000000002' });
+    await expect(page.getByText('Data dashboards was added.')).toBeVisible();
+    const rows = page.locator('.cr-rows > li');
+    await expect(rows.filter({ hasText: 'Data dashboards' }).getByText('Not verified')).toBeVisible();
+
+    // A certificate: checked in the browser first, then uploaded and sent with its fingerprint.
+    await page.getByRole('button', { name: 'Add credential' }).click();
+    await page.getByRole('radio', { name: 'Certification' }).check();
+    const sentBy = async () => ((await (await page.request.get(`${MOCK}/__log`)).json()) as { email: string }[]).filter((entry) => entry.email === email).length;
+    const before = await sentBy();
+    await page.getByRole('button', { name: 'Send for review' }).click();
+    for (const message of ['Give the certificate its name.', 'Say who issued it.', 'Choose at least one skill this certificate covers.', 'Upload the certificate.']) await expect(page.getByText(message)).toBeVisible();
+    expect(await sentBy()).toBe(before);
+
+    await page.getByLabel('Certificate name').fill('Google Data Analytics');
+    await page.getByLabel('Issued by').fill('Google');
+    await page.getByLabel('Month issued (optional)').fill('2025-04');
+    await page.getByLabel('SQL for analysis').check();
+    const pdf = Buffer.from('%PDF-1.4 certificate');
+    await page.getByLabel('Upload your certificate').setInputFiles({ name: 'cert.pdf', mimeType: 'application/pdf', buffer: pdf });
+    const [presign, upload, sent] = await Promise.all([
+      reply(page, 'POST', '/storage/presign-upload'),
+      page.waitForResponse((r) => r.url().startsWith(`${MOCK}/__upload/`) && r.request().method() === 'PUT'),
+      reply(page, 'POST', '/passport/credentials'),
+      page.getByRole('button', { name: 'Send for review' }).click(),
+    ]);
+    expect(presign.request().postDataJSON()).toEqual({ purpose: 'rpl-credential', filename: 'cert.pdf', contentType: 'application/pdf', sizeBytes: pdf.length });
+    expect(upload.status()).toBe(200);
+    expect(sent.status()).toBe(201);
+    const { createHash } = await import('node:crypto');
+    expect(sent.request().postDataJSON()).toEqual({
+      title: 'Google Data Analytics', issuer: 'Google', documentName: 'cert.pdf', documentSha256: createHash('sha256').update(pdf).digest('hex'),
+      mappedSkillIds: ['33333333-3333-4333-8333-000000000001'], issueDate: '2025-04', objectKey: (await presign.json()).objectKey,
+    });
+    await expect(page.getByText('Google Data Analytics was sent for review.')).toBeVisible();
+    await expect(rows.filter({ hasText: 'Google Data Analytics' }).getByText('In review')).toBeVisible();
+
+    // A reviewer approves it: the certificate and the skill it covers are verified.
+    await asPerson(page, `/__decide/${(await sent.json()).id}`, { decision: 'APPROVE' });
+    await open(page, '/talent/credentials');
+    await expect(page.locator('.cr-stats')).toContainText('2Verified0In review1Not verified');
+    await expect(rows.filter({ hasText: 'SQL for analysis' }).getByText('On your profile')).toBeVisible();
+
+    // An unverified skill can be removed.
+    const [removed] = await Promise.all([
+      page.waitForResponse((r) => /\/api\/v1\/passport\/skills\/[0-9a-f-]{36}$/.test(new URL(r.url()).pathname) && r.request().method() === 'DELETE'),
+      page.getByRole('button', { name: 'Remove Data dashboards' }).click(),
+    ]);
+    expect(removed.status()).toBe(200);
+    await expect(rows.filter({ hasText: 'Data dashboards' })).toHaveCount(0);
+
+    // The public page, opened by someone signed out, shows the verified skill only.
+    const handle = email.split('@')[0].replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+    const visitor = await browser.newPage();
+    await visitor.goto(`/league/${handle}`);
+    await expect(visitor.getByRole('heading', { level: 1 })).toHaveText('Ada Obi');
+    await expect(visitor.getByRole('heading', { name: 'SQL for analysis' })).toBeVisible();
+    await expect(visitor.getByText('RPL verified: Google Data Analytics')).toBeVisible();
+    await expect(visitor.getByRole('heading', { name: 'Google Data Analytics' })).toHaveCount(0); // the document itself is never public
+    await visitor.close();
+  });
+
+  test('without object storage the certificate is still sent, with its fingerprint and no file key', async ({ page }) => {
+    await signIn(page, address('nostore-ready'), '/talent/credentials#add');
+    await page.getByRole('radio', { name: 'Certification' }).check();
+    await page.getByLabel('Certificate name').fill('CCNA');
+    await page.getByLabel('Issued by').fill('Cisco');
+    await page.getByLabel('Fusion splicing').check();
+    await page.getByLabel('Upload your certificate').setInputFiles({ name: 'ccna.png', mimeType: 'image/png', buffer: Buffer.from('png') });
+    const [presign, sent] = await Promise.all([reply(page, 'POST', '/storage/presign-upload'), reply(page, 'POST', '/passport/credentials'), page.getByRole('button', { name: 'Send for review' }).click()]);
+    expect(presign.status()).toBe(503);
+    expect(sent.status()).toBe(201);
+    expect(sent.request().postDataJSON().objectKey).toBeUndefined();
+    await expect(page.getByText('CCNA was sent for review.')).toBeVisible();
+  });
+
+  test('who can open the profile link is saved with PATCH /passport/visibility', async ({ page, browser }) => {
+    const email = address('ready');
+    await signIn(page, email, '/talent/profile');
+    await expect(page.getByRole('radio', { name: /Anyone with the link/ })).toBeChecked();
+    const [saved] = await Promise.all([reply(page, 'PATCH', '/passport/visibility'), page.getByRole('radio', { name: /Only me/ }).check()]);
+    expect(saved.status()).toBe(200);
+    expect(saved.request().postDataJSON()).toEqual({ visibility: 'PRIVATE' });
+    await open(page, '/talent/profile');
+    await expect(page.getByRole('radio', { name: /Only me/ })).toBeChecked();
+
+    const handle = email.split('@')[0].replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+    const visitor = await browser.newPage();
+    await visitor.goto(`/league/${handle}`);
+    await expect(visitor.getByRole('heading', { level: 1 })).toHaveText('This profile is private');
+    const missing = await visitor.goto('/league/no-such-person');
+    expect(missing?.status()).toBe(404);
+    await visitor.close();
+  });
+});
