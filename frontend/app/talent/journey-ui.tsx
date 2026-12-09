@@ -13,7 +13,7 @@ import {
 } from '../../lib/journey';
 import {
   categoriesIn, cohortDates, cohortPlace, cohortWeeks, enrolledCohort, levelLabel, openCohort, categoryPathway, pathwayOfProgram, programFits, programsShown,
-  type Cohort, type Program,
+  type Cohort, type EnrollmentDetails, type Program,
 } from '../../lib/programs';
 import { VISIBILITY, type TaxonomySkill, type Visibility } from '../../lib/talent';
 
@@ -24,8 +24,9 @@ import { VISIBILITY, type TaxonomySkill, type Visibility } from '../../lib/talen
 // ---------------------------------------------------------------------------------------------
 // Courses
 
-function EnrolButton({ cohort, tone = 'primary', onJoined }: { cohort: Cohort; tone?: 'primary' | 'signal'; onJoined?: (cohortId: string) => void }) {
+function EnrolButton({ cohort, tone = 'primary' }: { cohort: Cohort; tone?: 'primary' | 'signal' }) {
   const router = useRouter();
+  const [refreshing, startRefresh] = useTransition();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function enrol() {
@@ -34,24 +35,38 @@ function EnrolButton({ cohort, tone = 'primary', onJoined }: { cohort: Cohort; t
     const result = await request(`/talent/courses/${encodeURIComponent(cohort.id)}/enroll`, { method: 'POST', body: {}, auth: true });
     setPending(false);
     if (!result.ok) { setError(result.message); return; }
-    onJoined?.(cohort.id);
-    router.refresh();
+    startRefresh(() => router.refresh());
   }
   return (
     <>
       {error ? <Alert>{error}</Alert> : null}
-      <button type="button" className={`ui-button ${tone === 'signal' ? 'dw-button-signal' : 'ui-button-primary'}`} onClick={enrol} disabled={pending} aria-busy={pending}>
-        {pending ? 'Enrolling…' : cohort.status === 'ACTIVE' ? 'Enrol now' : 'Join the next cohort'} <Icon name="arrow" size={16} />
+      <button type="button" className={`ui-button ${tone === 'signal' ? 'dw-button-signal' : 'ui-button-primary'}`} onClick={enrol} disabled={pending || refreshing} aria-busy={pending || refreshing}>
+        {pending || refreshing ? 'Submitting…' : 'Request enrollment'} <Icon name="arrow" size={16} />
       </button>
     </>
   );
 }
 
-/** Enrolled, a button to join the open cohort, or a note that none is open. */
-function ProgramAction({ program, enrolled, tone, onJoined }: { program: Program; enrolled: string[]; tone?: 'primary' | 'signal'; onJoined?: (cohortId: string) => void }) {
-  if (enrolledCohort(program, enrolled)) return <p className="dw-state" role="status"><Icon name="check" size={16} />Enrolled</p>;
-  const cohort = openCohort(program);
-  return cohort ? <EnrolButton cohort={cohort} tone={tone} onJoined={onJoined} /> : <p className="dw-meta">No cohort open right now.</p>;
+const ENROLLMENT_LABELS: Record<string, string> = {
+  PENDING_APPROVAL: 'Pending approval', UNDER_REVIEW: 'Under review', WAITLISTED: 'Waitlisted',
+  ENROLLED: 'Enrolled', COMPLETED: 'Completed', REJECTED: 'Rejected', WITHDRAWN: 'Withdrawn', CANCELLED: 'Cancelled',
+};
+
+function ProgramAction({ program, enrolled, details, tone }: { program: Program; enrolled: string[]; details: Record<string, EnrollmentDetails>; tone?: 'primary' | 'signal' }) {
+  const cohort = enrolledCohort(program, enrolled) ?? openCohort(program);
+  const previous = program.cohorts.find((candidate) => details[candidate.id]);
+  const entry = (cohort && details[cohort.id]) || (!cohort && previous && details[previous.id]);
+  if (entry) {
+    return (
+      <>
+        <p className="dw-state" role="status">{ENROLLMENT_LABELS[entry.status] ?? entry.status}</p>
+        {entry.decisionReason ? <p>{entry.decisionReason}</p> : null}
+        {entry.attendanceInstructions ? <p>{entry.attendanceInstructions}</p> : null}
+        {entry.externalLink && /^https?:\/\//i.test(entry.externalLink) ? <a href={entry.externalLink}>Open course link</a> : null}
+      </>
+    );
+  }
+  return cohort ? <EnrolButton cohort={cohort} tone={tone} /> : <p className="dw-meta">No cohort open right now.</p>;
 }
 
 /** "Foundation · 1 Dec 2026 – 30 Jan 2027 · Under way" for the cohort someone is in, or the next one open. */
@@ -63,7 +78,7 @@ function programMeta(program: Program, enrolled: string[]): { line: string; plac
   };
 }
 
-function ProgramCard({ program, forYou, enrolled, onJoined }: { program: Program; forYou: boolean; enrolled: string[]; onJoined: (cohortId: string) => void }) {
+function ProgramCard({ program, forYou, enrolled, details }: { program: Program; forYou: boolean; enrolled: string[]; details: Record<string, EnrollmentDetails> }) {
   const meta = programMeta(program, enrolled);
   return (
     <article className="dw-course">
@@ -78,17 +93,16 @@ function ProgramCard({ program, forYou, enrolled, onJoined }: { program: Program
         <p className="dw-meta">{meta.line}</p>
         {program.categories.length ? <ul className="dw-chips">{program.categories.map((c) => <li key={c.id}>{c.name}</li>)}</ul> : null}
         {meta.place ? <p className="dw-meta">{meta.place}</p> : null}
-        <ProgramAction program={program} enrolled={enrolled} onJoined={onJoined} />
+        <ProgramAction program={program} enrolled={enrolled} details={details} />
       </div>
     </article>
   );
 }
 
 /** The live catalogue: every course with its next cohort, the visitor's own pathway first. */
-export function CourseBrowser({ role, programs, enrolled }: { role: string | null; programs: Program[]; enrolled: string[] }) {
+export function CourseBrowser({ role, programs, enrolled, details }: { role: string | null; programs: Program[]; enrolled: string[]; details: Record<string, EnrollmentDetails> }) {
   const mine = pathwayFor(role);
   const [filter, setFilter] = useState('all');
-  const [joined, setJoined] = useState<string[]>(enrolled);
   const categories = useMemo(() => categoriesIn(programs), [programs]);
   const shown = useMemo(() => programsShown(programs, filter, mine), [programs, filter, mine]);
   if (programs.length === 0) return <p className="dw-sub">No courses are open yet. New cohorts are added regularly, so check back soon.</p>;
@@ -104,7 +118,7 @@ export function CourseBrowser({ role, programs, enrolled }: { role: string | nul
       </div>
       <p className="dw-meta" role="status">{shown.length} {shown.length === 1 ? 'course' : 'courses'}</p>
       <div className="dw-courses">
-        {shown.map((p) => <ProgramCard key={p.id} program={p} forYou={programFits(p, mine)} enrolled={joined} onJoined={(id) => setJoined((list) => [...list, id])} />)}
+        {shown.map((p) => <ProgramCard key={p.id} program={p} forYou={programFits(p, mine)} enrolled={enrolled} details={details} />)}
       </div>
     </div>
   );
@@ -113,12 +127,12 @@ export function CourseBrowser({ role, programs, enrolled }: { role: string | nul
 // ---------------------------------------------------------------------------------------------
 // Roadmap
 
-export type RoadmapData = { role: string | null; programs: Program[]; enrolledCohorts: string[]; enrolledPrograms: string[]; verifiedCount: number };
+export type RoadmapData = { role: string | null; programs: Program[]; enrolledCohorts: string[]; enrolledPrograms: string[]; details: Record<string, EnrollmentDetails>; verifiedCount: number };
 
 const fits = (program: Program, pathway: ReturnType<typeof pathwayFor>) => programFits(program, pathway);
 
 /** The first thing on Home: where the journey starts for this person's target role. */
-export function RoadmapHero({ role, programs, enrolledCohorts, enrolledPrograms, verifiedCount }: RoadmapData) {
+export function RoadmapHero({ role, programs, enrolledCohorts, enrolledPrograms, details, verifiedCount }: RoadmapData) {
   const roadmap = roadmapFor(role, programs, fits);
   if (!roadmap) {
     return (
@@ -152,7 +166,7 @@ export function RoadmapHero({ role, programs, enrolledCohorts, enrolledPrograms,
             <h3>{program.title}</h3>
             <p className="dw-meta">{programMeta(program, enrolledCohorts).line}</p>
           </div>
-          <ProgramAction program={program} enrolled={enrolledCohorts} tone="signal" />
+          <ProgramAction program={program} enrolled={enrolledCohorts} details={details} tone="signal" />
         </div>
       ) : stage.action ? (
         <div className="dw-actions"><a className="ui-button dw-button-signal" href={stage.action.href}>{stage.action.label} <Icon name="arrow" size={16} /></a></div>
@@ -165,7 +179,7 @@ export function RoadmapHero({ role, programs, enrolledCohorts, enrolledPrograms,
 const STATE_LABEL = { done: 'Done', current: 'You are here', next: 'Up next' } as const;
 
 /** The full roadmap as a learning path: one rail, numbered stages, and the course to take at each. */
-export function RoadmapPath({ role, programs, enrolledCohorts, enrolledPrograms, verifiedCount }: RoadmapData) {
+export function RoadmapPath({ role, programs, enrolledCohorts, enrolledPrograms, details, verifiedCount }: RoadmapData) {
   const roadmap = roadmapFor(role, programs, fits);
   if (!roadmap) {
     return (
@@ -244,7 +258,7 @@ export function RoadmapPath({ role, programs, enrolledCohorts, enrolledPrograms,
                     <p>{program.description}</p>
                     <p className="dw-meta">{meta.line}</p>
                     <ul className="dw-chips">{program.categories.map((c) => <li key={c.id}>{c.name}</li>)}</ul>
-                    <ProgramAction program={program} enrolled={enrolledCohorts} />
+                    <ProgramAction program={program} enrolled={enrolledCohorts} details={details} />
                   </div>
                 </article>
               ) : stage.action ? (

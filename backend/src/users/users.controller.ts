@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Patch, UseGuards } from '@nestjs/common';
+import { AdminPageQuery } from '../platform-admin/admin-page.dto';
+import { Body, Controller, Get, Header, Patch, Query, UseGuards } from '@nestjs/common';
 import { ApiBadRequestResponse, ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags, ApiUnauthorizedResponse } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -26,6 +27,13 @@ export class UsersController {
   @ApiBadRequestResponse({ description: 'Invalid input or onboarding cannot be completed yet' })
   updateMe(@CurrentUser() user: AuthenticatedUser, @Body() body: UpdateMeDto) {
     return this.users.updateMe(user.sub, body);
+  }
+
+  @Get('notifications')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'List the signed-in user’s enrollment, application and credential notifications' })
+  notifications(@CurrentUser() user: AuthenticatedUser, @Query() page: AdminPageQuery) {
+    return this.users.listNotifications(user.sub, page.offset, page.limit);
   }
 
   @Get('communication-preferences')

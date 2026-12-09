@@ -155,11 +155,14 @@ type Review = {
   qualificationCode?: string;
   notes?: string;
   submittedAt: string;
+  competencies?: { id: string; name: string }[];
+  rplStatus?: string;
 };
 
 function ReviewQueue({ call, rpl }: { call: AdminCall; rpl: boolean }) {
   const endpoint = rpl ? '/passport/rpl-verifications' : '/organizations/verifications';
-  const records = useAdminList<Review>(call, endpoint);
+  const [reviewStatus, setReviewStatus] = useState('PENDING');
+  const records = useAdminList<Review>(call, endpoint + (rpl ? '?status=' + reviewStatus : ''));
   const work = useWork();
   const [selection, setSelection] = useState<Review>();
   const [evidence, setEvidence] = useState('');
@@ -185,7 +188,10 @@ function ReviewQueue({ call, rpl }: { call: AdminCall; rpl: boolean }) {
       <div className="pa-split">
         <section className="pa-card">
           <div className="pa-card-head">
-            <h2>Pending queue</h2>
+                        <h2>Review queue</h2>
+            {rpl && <label>Status<select value={reviewStatus} onChange={event => {
+              setReviewStatus(event.target.value); setSelection(undefined); setEvidence(''); records.setOffset(0);
+            }}><option value="PENDING">Pending</option><option value="EVIDENCE_REQUIRED">Evidence requested</option><option value="APPROVED">Approved</option></select></label>}
           </div>
           {!records.data?.length && !records.error ? (
             <Empty loading={!records.data} message="No pending submissions." />
@@ -322,9 +328,15 @@ function ReviewQueue({ call, rpl }: { call: AdminCall; rpl: boolean }) {
                     async (data) => {
                       const decision = text(data, 'decision');
                       const reason = text(data, 'reason');
-                      if (decision === 'REJECT' && !reason) throw new Error('Enter a reason before rejecting.');
+                      if ((rpl || decision === 'REJECT') && !reason) {
+                        throw new Error(rpl ? 'Enter a reason for this decision.' : 'Enter a reason before rejecting.');
+                      }
+                      const reviewConfirmed = ['authentic', 'ownership', 'validity', 'coverage'].every(check => data.has(check));
+                      if (rpl && decision === 'APPROVE' && !reviewConfirmed) {
+                        throw new Error('Confirm authenticity, ownership, validity and competency coverage before approving.');
+                      }
                       const path = rpl ? endpoint + '/' + id + '/decide' : '/organizations/' + id + '/verification/decide';
-                      await call(path, { decision, reason: reason || undefined, ...(rpl ? {} : { submissionId: selection.submissionId }) }, 'PATCH');
+                      await call(path, { decision, reason: reason || undefined, ...(rpl ? { verifiedSkillIds: data.getAll('verifiedSkillIds').map(String), reviewConfirmed: decision === 'APPROVE' ? reviewConfirmed : undefined, internalNotes: text(data, 'internalNotes') || undefined } : { submissionId: selection.submissionId }) }, 'PATCH');
                       setSelection(undefined);
                       setEvidence('');
                       await records.reload();
@@ -333,13 +345,29 @@ function ReviewQueue({ call, rpl }: { call: AdminCall; rpl: boolean }) {
                   )
                 }
               >
+                                {rpl && <>
+                  {selection.rplStatus === 'PENDING' && <fieldset><legend>Approval checks</legend>
+                    <label className="choice"><input type="checkbox" name="authentic" />Evidence is authentic</label>
+                    <label className="choice"><input type="checkbox" name="ownership" />Evidence belongs to this trainee</label>
+                    <label className="choice"><input type="checkbox" name="validity" />Credential is currently valid</label>
+                    <label className="choice"><input type="checkbox" name="coverage" />I reviewed the credential’s competency coverage</label>
+                  </fieldset>}
+                  {Boolean(selection.competencies?.length) && <fieldset><legend>Verified competencies</legend>
+                    {selection.competencies?.map(skill => <label key={skill.id} className="choice">
+                      <input type="checkbox" name="verifiedSkillIds" value={skill.id} />{skill.name}
+                    </label>)}
+                  </fieldset>}
+                  <label>Internal notes<textarea name="internalNotes" maxLength={1000} /></label>
+                </>}
                 <label>
-                  Decision notes
+                  {rpl ? 'Reason shared with applicant' : 'Decision notes'}
                   <textarea name="reason" maxLength={1000} placeholder="Required if rejecting; optional notes when approving." />
                 </label>
                 <div className="actions">
-                  <button disabled={work.busy} name="decision" value="APPROVE">Approve</button>
-                  <button disabled={work.busy} className="pa-btn-danger" name="decision" value="REJECT">Reject</button>
+                                    {(!rpl || selection.rplStatus === 'PENDING') && <button disabled={work.busy} name="decision" value="APPROVE">Approve</button>}
+                  {rpl && selection.rplStatus === 'PENDING' && <button disabled={work.busy} className="pa-btn-secondary" name="decision" value="REQUEST_EVIDENCE">Request evidence</button>}
+                                    {(!rpl || selection.rplStatus === 'PENDING') && <button disabled={work.busy} className="pa-btn-danger" name="decision" value="REJECT">Reject</button>}
+                  {rpl && selection.rplStatus === 'APPROVED' && <button disabled={work.busy} className="pa-btn-danger" name="decision" value="REVOKE">Revoke</button>}
                 </div>
               </form>
             </>
@@ -580,7 +608,113 @@ function LocationFields({ required = false }: { required?: boolean }) {
   );
 }
 
-type Program = { id: string; title: string; cohorts: { id: string; title: string; startDate: string; status: string }[] };
+type Program = { id: string; title: string; cohorts: { id: string; title: string; startDate: string; status: string; capacity?: number; eligibility?: string }[] };
+
+type CourseRequest = { id: string; status: string; cohort: string; name?: string; email: string; eligibility?: string; capacity: number };
+
+function CourseRequests({ call, programs, reloadPrograms }: { call: AdminCall; programs: Program[]; reloadPrograms: () => Promise<void> }) {
+  const endpoint = '/programs/enrollment-requests';
+  const [cohortId, setCohortId] = useState('');
+  const [current, setCurrent] = useState<CourseRequest>();
+  const [approvedOnly, setApprovedOnly] = useState(false);
+  const rows = useAdminList<CourseRequest>(call, endpoint + (cohortId ? '?cohortId=' + cohortId : ''));
+  const selectedCohort = programs.flatMap(program => program.cohorts).find(cohort => cohort.id === cohortId);
+  const seatInfo = useResource<{ capacity: number; available: number }>(call, cohortId ? '/programs/cohorts/' + cohortId + '/seats' : null);
+  const work = useWork();
+
+  async function download(format: 'csv' | 'xlsx') {
+    const file = await call<Blob>(endpoint + '/export/' + cohortId + '?format=' + format + '&approvedOnly=' + approvedOnly);
+    const url = URL.createObjectURL(file);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'participants.' + format;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  return (
+    <section className="pa-card pa-stack">
+      <h2>Enrollment requests and participants</h2>
+      <label>Cohort<select aria-label="Filter enrollment requests by cohort" value={cohortId} onChange={event => {
+        setCohortId(event.target.value); rows.setOffset(0); setCurrent(undefined);
+      }}>
+        <option value="">All cohorts</option>
+        {programs.flatMap(program => program.cohorts.map(cohort =>
+          <option key={cohort.id} value={cohort.id}>{program.title} — {cohort.title}</option>))}
+      </select></label>
+      <div className="actions">
+        <label className="choice"><input type="checkbox" checked={approvedOnly}
+          onChange={event => setApprovedOnly(event.target.checked)} />Export approved participants only</label>
+        <button type="button" className="pa-btn-secondary" disabled={!cohortId || work.busy}
+          onClick={() => void work.run(() => download('csv'), 'CSV downloaded.')}>Export CSV</button>
+        <button type="button" className="pa-btn-secondary" disabled={!cohortId || work.busy}
+          onClick={() => void work.run(() => download('xlsx'), 'XLSX downloaded.')}>Export XLSX</button>
+      </div>
+      <StateMessage error={rows.error} /><StateMessage {...work} />
+      {!rows.data?.length && !rows.error && <Empty loading={!rows.data} message="No enrollment requests." />}
+      {Boolean(rows.data?.length) && <div className="pa-table-wrap"><table className="pa-table">
+        <thead><tr><th>Trainee</th><th>Cohort</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody>{rows.data?.map(row => <tr key={row.id}>
+          <td>{row.name || row.email}</td><td>{row.cohort}</td>
+          <td><span className={statusPillClass(row.status)}>{row.status === 'ENROLLED' ? 'Approved / Seat reserved' : row.status.replaceAll('_', ' ')}</span></td>
+          <td>{!['COMPLETED', 'CANCELLED', 'REJECTED', 'WITHDRAWN'].includes(row.status)
+            && <button type="button" className="pa-btn-secondary pa-btn-sm" onClick={() => setCurrent(row)}>Review</button>}</td>
+        </tr>)}</tbody>
+      </table></div>}
+      <PageNavigation {...rows} />
+      {cohortId && selectedCohort && (
+        <form key={cohortId} method="post" onSubmit={event => submit(event, work, async data => {
+          const opens = text(data, 'opens');
+          const closes = text(data, 'closes');
+          await call('/programs/cohorts/' + cohortId, {
+            capacity: Number(text(data, 'capacity')), eligibility: text(data, 'eligibility'),
+            enrollmentOpensAt: opens ? new Date(opens).toISOString() : undefined,
+            enrollmentClosesAt: closes ? new Date(closes).toISOString() : undefined,
+          }, 'PATCH');
+          await Promise.all([seatInfo.reload(), reloadPrograms()]);
+        }, 'Cohort settings saved.')}>
+          <h3>Configure cohort</h3>
+          {seatInfo.data && <p>{seatInfo.data.available} of {seatInfo.data.capacity} seats available.</p>}
+          <label>Seat capacity<input name="capacity" type="number" min={1} max={5000}
+            required defaultValue={selectedCohort.capacity ?? 50} /></label>
+          <label>Eligibility requirements<textarea name="eligibility" maxLength={1000} defaultValue={selectedCohort.eligibility ?? ''} /></label>
+          <label>Enrollment opens<input name="opens" type="datetime-local" /></label>
+          <label>Enrollment closes<input name="closes" type="datetime-local" /></label>
+          <button disabled={work.busy}>Save cohort settings</button>
+        </form>
+      )}
+      {current && <form key={current.id} method="post" onSubmit={event => submit(event, work, async data => {
+        await call(endpoint + '/' + current.id, {
+          status: text(data, 'status'), reason: text(data, 'reason') || undefined,
+          attendanceInstructions: text(data, 'attendanceInstructions') || undefined,
+          externalLink: text(data, 'externalLink') || undefined,
+          internalNotes: text(data, 'internalNotes') || undefined,
+        }, 'PATCH');
+        setCurrent(undefined);
+        await rows.reload();
+      }, 'Enrollment decision recorded.')}>
+        <h3>{current.name || current.email} · {current.cohort}</h3>
+        <p>Cohort capacity {current.capacity}. {current.eligibility || 'See the programme requirements.'}</p>
+        <label>Decision<select name="status" required>
+          <option value="">Select decision</option>
+          {['ENROLLED', 'IN_PROGRESS'].includes(current.status) ? <>
+            {current.status === 'ENROLLED' && <option value="IN_PROGRESS">Mark in progress</option>}
+            <option value="COMPLETED">Record completion</option><option value="CANCELLED">Cancel enrollment</option>
+          </> : <>
+            {current.status !== 'UNDER_REVIEW' && <option value="UNDER_REVIEW">Under review</option>}
+            {current.status !== 'WAITLISTED' && <option value="WAITLISTED">Waitlist</option>}
+            <option value="ENROLLED">Approve and reserve seat</option><option value="REJECTED">Reject</option>
+          </>}
+        </select></label>
+        <label>Reason shared with trainee<textarea name="reason" maxLength={1000} /></label>
+        <label>Internal notes<textarea name="internalNotes" maxLength={1000} /></label>
+        <label>Attendance instructions<textarea name="attendanceInstructions" maxLength={1000} /></label>
+        <label>External course link<input name="externalLink" type="url" maxLength={500} /></label>
+        <button disabled={work.busy}>Save decision</button>
+      </form>}
+    </section>
+  );
+}
 
 function Programs({ call }: { call: AdminCall }) {
   const programs = useResource<Program[]>(call, '/programs');
@@ -599,6 +733,8 @@ function Programs({ call }: { call: AdminCall }) {
 
       <StateMessage error={programs.error || categories.error} />
       <StateMessage {...work} />
+
+      <CourseRequests call={call} programs={programs.data ?? []} reloadPrograms={programs.reload} />
 
       <div className="pa-split">
         <section className="pa-card">
@@ -691,6 +827,9 @@ function Programs({ call }: { call: AdminCall }) {
                     lga: text(data, 'lga'),
                     venue: text(data, 'venue') || undefined,
                     capacity: Number(data.get('capacity')),
+                    eligibility: text(data, 'eligibility') || undefined,
+                    enrollmentOpensAt: text(data, 'opens') ? new Date(text(data, 'opens')).toISOString() : undefined,
+                    enrollmentClosesAt: text(data, 'closes') ? new Date(text(data, 'closes')).toISOString() : undefined,
                   });
                   await programs.reload();
                 })
@@ -713,7 +852,10 @@ function Programs({ call }: { call: AdminCall }) {
               <LocationFields required />
               <div className="pa-filter-row">
                 <label>Venue<input name="venue" maxLength={200} /></label>
-                <label>Capacity<input name="capacity" type="number" defaultValue={50} min={1} max={5000} required /></label>
+                                <label>Capacity<input name="capacity" type="number" defaultValue={50} min={1} max={5000} required /></label>
+                <label>Eligibility requirements<textarea name="eligibility" maxLength={1000} /></label>
+                <label>Enrollment opens<input name="opens" type="datetime-local" /></label>
+                <label>Enrollment closes<input name="closes" type="datetime-local" /></label>
               </div>
               <button disabled={work.busy}>Schedule cohort</button>
             </form>
@@ -812,7 +954,7 @@ function Opportunities({ call }: { call: AdminCall }) {
                       <tr>
                         <th>Applicant</th>
                         <th>Status</th>
-                        <th>Verified skills</th>
+                        <th>Verified skills</th><th>Review</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -821,6 +963,26 @@ function Opportunities({ call }: { call: AdminCall }) {
                           <td><strong>{item.displayName ?? 'Applicant'}</strong></td>
                           <td><span className={statusPillClass(item.status)}>{item.status}</span></td>
                           <td>{item.skills.length > 0 ? item.skills.map((s) => s.name).join(', ') : '—'}</td>
+                          <td>{!['ACCEPTED', 'REJECTED', 'WITHDRAWN'].includes(item.status) && (
+                            <form method="post" aria-label={'Review ' + (item.displayName ?? 'applicant')}
+                              onSubmit={event => submit(event, work, async data => {
+                                await call('/opportunities/' + selection + '/applicants/' + item.applicationId, {
+                                  status: text(data, 'status') || undefined, response: text(data, 'response') || undefined,
+                                  internalNotes: text(data, 'internalNotes') || undefined,
+                                }, 'PATCH');
+                                await shortlist.reload();
+                              }, 'Application review saved.')}>
+                              <label>Decision<select name="status"><option value="">Send response only</option>
+                                <option value="UNDER_REVIEW">Under review</option>
+                                <option value="ADDITIONAL_INFORMATION_REQUIRED">Request more information</option>
+                                <option value="SHORTLISTED">Shortlist</option>
+                                <option value="ACCEPTED">Accept</option><option value="REJECTED">Reject</option>
+                              </select></label>
+                              <label>Message to applicant<textarea name="response" maxLength={1000} /></label>
+                              <label>Internal notes<textarea name="internalNotes" maxLength={1000} /></label>
+                              <button disabled={work.busy}>Save review</button>
+                            </form>
+                          )}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -851,13 +1013,17 @@ function Opportunities({ call }: { call: AdminCall }) {
                   state: text(data, 'state') || undefined,
                   lga: text(data, 'lga') || undefined,
                   remote: data.has('remote'),
+                  eligibility: text(data, 'eligibility') || undefined,
+                  allowReapplication: data.has('allowReapplication'),
                 });
                 await rows.reload();
               })
             }
           >
             <label>Title<input name="title" required minLength={3} maxLength={180} /></label>
-            <label>Description<textarea name="description" required minLength={10} maxLength={4000} /></label>
+                        <label>Description<textarea name="description" required minLength={10} maxLength={1500} /></label>
+            <label>Eligibility<textarea name="eligibility" maxLength={1000} /></label>
+            <label className="choice"><input type="checkbox" name="allowReapplication" />Allow reapplication after rejection or withdrawal</label>
             <label>
               Type
               <select name="type">
@@ -893,7 +1059,7 @@ function Sponsorships({ call, sponsorshipId }: { call: AdminCall; sponsorshipId?
   const path = sponsorshipId ? '/sponsorships/' + sponsorshipId : null;
   const impact = useResource<Impact>(call, path);
   const candidates = useResource<{ candidates: Candidate[] }>(call, path && path + '/candidates');
-  const programs = useResource<Program[]>(call, path ? '/programs' : null);
+  const programs = useResource<Program[]>(call, '/programs');
   const work = useWork();
   const [selectedCandidate, setSelectedCandidate] = useState<AdminUserOption | null>(null);
   const [candidateEmail, setCandidateEmail] = useState<string | undefined>();
@@ -918,6 +1084,37 @@ function Sponsorships({ call, sponsorshipId }: { call: AdminCall; sponsorshipId?
             </select>
           </label>
         </div>
+
+        <section className="pa-card">
+          <h2>Create sponsorship</h2>
+          <p>Record a pledge on behalf of the named sponsor.</p>
+          <StateMessage {...work} />
+          <form method="post" onSubmit={event => submit(event, work, async data => {
+            const programIds = data.getAll('programIds').map(String);
+            if (!programIds.length) throw new Error('Select at least one programme.');
+            await call('/sponsorships', {
+              sponsorName: text(data, 'sponsorName'), sponsorType: text(data, 'sponsorType'),
+              amountNgn: Number(text(data, 'amountNgn')), targetBeneficiaries: Number(text(data, 'targetBeneficiaries')),
+              targetState: text(data, 'state') || undefined, targetLga: text(data, 'lga') || undefined,
+              targetLocationLabel: text(data, 'location') || undefined, ageRangeLabel: text(data, 'ageRange') || undefined,
+              sponsorVisibilityEnabled: data.has('sponsorVisibilityEnabled'), programIds,
+            });
+            rows.setOffset(0);
+            await rows.reload();
+          }, 'Sponsorship pledge recorded.')}>
+            <label>Sponsor name<input name="sponsorName" required minLength={2} maxLength={160} /></label>
+            <label>Sponsor type<select name="sponsorType"><option>ORGANIZATION</option><option>INDIVIDUAL</option></select></label>
+            <label>Pledged amount (NGN)<input name="amountNgn" type="number" min={1000} max={2147483647} required /></label>
+            <label>Target beneficiaries<input name="targetBeneficiaries" type="number" min={1} max={2147483647} required /></label>
+            <LocationFields />
+            <label>Target location<input name="location" maxLength={160} /></label>
+            <label>Target age range<input name="ageRange" maxLength={40} /></label>
+            <label>Programmes<select name="programIds" multiple required>{programs.data?.map(program =>
+              <option key={program.id} value={program.id}>{program.title}</option>)}</select></label>
+            <label className="choice"><input type="checkbox" name="sponsorVisibilityEnabled" defaultChecked />Show sponsor name to trainees</label>
+            <button disabled={work.busy}>Record pledge</button>
+          </form>
+        </section>
 
         <StateMessage error={rows.error} />
 
@@ -1071,6 +1268,15 @@ function Sponsorships({ call, sponsorshipId }: { call: AdminCall; sponsorshipId?
             </section>
 
             <div className="pa-stack">
+              {sponsor.status === 'ACTIVE' && (
+                <section className="pa-card">
+                  <h2>Public showcase</h2>
+                  <button type="button" disabled={work.busy} onClick={() => void work.run(async () => {
+                    await call(path + '/showcase', { published: !sponsor.isShowcase }, 'PATCH');
+                    await impact.reload();
+                  })}>{sponsor.isShowcase ? 'Unpublish showcase' : 'Publish showcase'}</button>
+                </section>
+              )}
               {sponsor.status === 'PLEDGED' && !sponsor.isShowcase && (
                 <section className="pa-card">
                   <div className="pa-card-head">

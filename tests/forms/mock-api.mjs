@@ -172,11 +172,10 @@ function route(method, path, body, request) {
 
   // Courses
   if (path === '/talent/courses/me' && method === 'GET') {
-    const taken = PROGRAMS.flatMap((p) => p.cohorts.filter((c) => account.enrolled.includes(c.id)).map((c) => ({
-      enrollmentId: `e-${c.id}`, status: 'ENROLLED', enrolledAt: now(), completedAt: null,
-      cohort: { id: c.id, title: c.title, status: c.status, startDate: c.startDate, endDate: c.endDate, state: c.state, lga: c.lga, venue: c.venue },
-      program: { id: p.id, title: p.title }, sponsor: null })));
-    return [200, { coursesTaken: taken, upcomingCourses: PROGRAMS.filter((p) => p.cohorts.some((c) => c.status === 'UPCOMING')) }];
+    const pending = PROGRAMS.flatMap((p) => p.cohorts.filter((c) => account.enrolled.includes(c.id)).map((c) => ({
+      id: 'e-' + c.id, status: 'PENDING_APPROVAL', cohortId: c.id, cohortTitle: c.title, programTitle: p.title,
+    })));
+    return [200, { coursesTaken: [], enrollmentRequests: pending, upcomingCourses: PROGRAMS.filter((p) => p.cohorts.some((c) => c.status === 'UPCOMING')) }];
   }
   const enrol = path.match(/^\/talent\/courses\/([^/]+)\/enroll$/);
   if (enrol && method === 'POST') {
@@ -184,7 +183,7 @@ function route(method, path, body, request) {
     if (!/^[0-9a-f-]{36}$/.test(id)) return [400, { message: 'Validation failed (uuid is expected)' }];
     if (!PROGRAMS.some((p) => p.cohorts.some((c) => c.id === id))) return [404, { message: 'Cohort not found' }];
     if (!account.enrolled.includes(id)) account.enrolled.push(id);
-    return [200, { id: `e-${id}`, cohortId: id, userId: account.id, status: 'ENROLLED' }];
+    return [200, { id: `e-${id}`, cohortId: id, userId: account.id, status: 'PENDING_APPROVAL' }];
   }
 
   // Passport, skills and certificates

@@ -1,8 +1,9 @@
-import { ForbiddenException, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { PresignUploadDto } from './storage.dto';
 import { buildScopedObjectKey, canReadObjectKey } from './storage.policy';
 
 type FilesInstance = {
+  exists: (key: string) => Promise<boolean>;
   signedUploadUrl: (key: string, options?: { expiresIn?: number; contentType?: string }) => Promise<{ url: string } | string>;
   url: (key: string, options?: { expiresIn?: number }) => Promise<string>;
 };
@@ -50,6 +51,18 @@ export class StorageService {
       contentType: input.contentType,
       expiresInSeconds,
     };
+  }
+
+  async requireUploadedObject(ownerId: string, objectKey: string) {
+    if (!canReadObjectKey(objectKey, ownerId, false)) throw new ForbiddenException();
+    const { files } = await this.getClient();
+    let exists: boolean;
+    try {
+      exists = await files.exists(objectKey);
+    } catch {
+      throw new ServiceUnavailableException('Could not verify the uploaded document');
+    }
+    if (!exists) throw new BadRequestException('Upload the supporting document before submitting it');
   }
 
   async signedDownload(actorUserId: string, objectKey: string) {

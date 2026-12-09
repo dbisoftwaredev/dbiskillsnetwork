@@ -45,7 +45,7 @@ test('admin completes MFA and requests password recovery', async ({ page }) => {
   await expect(page.getByRole('status')).toHaveText('If an eligible account exists, a reset link will be sent.');
 });
 
-test('super admin invites an operator and sends a public user reset', async ({ page }) => {
+test('super admin invites an operator and sends a public user reset', async ({ page, isMobile }) => {
   const user = { id: 'public-user', email: 'talent@example.test', accountType: 'TALENT' };
   await page.route('**/api/v1/admin/**', async (route) => {
     const url = new URL(route.request().url());
@@ -106,6 +106,7 @@ test('super admin changes another admin role and active status', async ({ page }
     if (endpoint === 'auth/refresh') return route.fulfill({ json: { accessToken } });
     if (endpoint === 'overview') return route.fulfill({ json: {} });
     if (endpoint === 'auth/me') return route.fulfill({ json: operator });
+    if (endpoint === 'overview') return route.fulfill({ json: {} });
     if (endpoint === 'admins') return route.fulfill({ json: [account] });
     expect(endpoint).toBe('admins/admin-managed');
     expect(route.request().method()).toBe('PATCH');
@@ -136,6 +137,7 @@ test('admin reviews the selected organization submission', async ({ page }) => {
     if (endpoint === 'auth/refresh') return route.fulfill({ json: { accessToken } });
     if (endpoint === 'overview') return route.fulfill({ json: {} });
     if (endpoint === 'auth/me') return route.fulfill({ json: { ...operator, role: 'DBI_ADMIN' } });
+    if (endpoint === 'overview') return route.fulfill({ json: {} });
     if (endpoint === 'organizations/verifications') return route.fulfill({ json: decided ? [] : [submission] });
     expect(endpoint).toBe('organizations/organization-one/verification/decide');
     expect(route.request().method()).toBe('PATCH');
@@ -165,6 +167,7 @@ test('review queue moves between bounded result pages', async ({ page }) => {
     if (endpoint === 'auth/refresh') return route.fulfill({ json: { accessToken } });
     if (endpoint === 'overview') return route.fulfill({ json: {} });
     if (endpoint === 'auth/me') return route.fulfill({ json: operator });
+    if (endpoint === 'overview') return route.fulfill({ json: {} });
     expect(endpoint).toBe('organizations/verifications');
     const offset = Number(url.searchParams.get('offset'));
     expect(url.searchParams.get('limit')).toBe('26');
@@ -230,4 +233,45 @@ test('super admin can resend and delete expired invitations', async ({ page }) =
   await page.getByRole('button', { name: 'Delete invitation' }).click();
   await expect(page.getByText('Invitation deleted.')).toBeVisible();
   await expect(page.getByText(invitee.email)).toHaveCount(0);
+});
+
+test('admin reviews a course request, reserves a seat and exports accepted participants', async ({ page }) => {
+  let status = 'PENDING_APPROVAL';
+  await page.route('**/api/v1/admin/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.split('/admin/')[1];
+    if (path === 'auth/refresh') return route.fulfill({ json: { accessToken } });
+    expect(request.headers().authorization).toBe('Bearer ' + accessToken);
+    if (path === 'auth/me') return route.fulfill({ json: operator });
+    if (path === 'overview') return route.fulfill({ json: {} });
+    if (path === 'categories') return route.fulfill({ json: [] });
+    if (path === 'programs') return route.fulfill({ json: [{
+      id: 'p1', title: 'Fibre course', cohorts: [{ id: 'c1', title: 'Cohort one', startDate: '2027-01-01', status: 'UPCOMING' }],
+    }] });
+    if (path === 'programs/enrollment-requests') return route.fulfill({ json: [{
+      id: 'r1', status, cohort: 'Cohort one', email: 'trainee@example.test', capacity: 1,
+    }] });
+    if (path === 'programs/enrollment-requests/r1') {
+      expect(request.method()).toBe('PATCH');
+      expect(request.postDataJSON()).toEqual({ status: 'ENROLLED', attendanceInstructions: 'Arrive at 9am' });
+      status = 'ENROLLED';
+      return route.fulfill({ json: { status } });
+    }
+    if (path === 'programs/cohorts/c1/seats') return route.fulfill({ json: { capacity: 1, available: 0 } });
+    expect(path).toBe('programs/enrollment-requests/export/c1');
+    expect(new URL(request.url()).searchParams.get('approvedOnly')).toBe('true');
+    return route.fulfill({ headers: { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="participants.csv"' },
+      body: 'Name,Status\nTest trainee,ENROLLED' });
+  });
+  await page.goto('/platform-admin/programs');
+  await page.getByRole('button', { name: 'Review', exact: true }).click();
+  await page.getByLabel('Decision').selectOption('ENROLLED');
+  await page.getByLabel('Attendance instructions').fill('Arrive at 9am');
+  await page.getByRole('button', { name: 'Save decision' }).click();
+  await expect(page.getByText('Approved / Seat reserved')).toBeVisible();
+  await page.getByLabel('Filter enrollment requests by cohort').selectOption('c1');
+  await page.getByLabel('Export approved participants only').check();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export CSV' }).click();
+  expect((await download).suggestedFilename()).toBe('participants.csv');
 });

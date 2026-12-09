@@ -1,3 +1,5 @@
+import { canChangeEnrollment, SEAT_STATUSES } from '../programs/enrollment.policy';
+import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -5,12 +7,13 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import { AuditService } from '../audit/audit.service';
 import { DatabaseService } from '../database';
 import { validateNigerianStateAndLga } from '../locations/data/nigeria-states-lgas.data';
 import { ProgramsService } from '../programs/programs.service';
 import {
+  auditLogs,
   organizationMembers,
   organizations,
   programCohorts,
@@ -28,6 +31,9 @@ import {
   UpdateSponsorVisibilityDto,
   UpdateSponsoredCandidateDto,
 } from './sponsorships.dto';
+
+const SEEDED_SHOWCASE_SLUG = 'legacy-of-traditions';
+const ADMIN_PLEDGE_ACTION = 'SPONSORSHIP_CREATED_BY_ADMIN';
 
 export function formatSponsorAttribution(sponsorship: {
   id: string;
@@ -59,69 +65,11 @@ export class SponsorshipService {
     private readonly audit: AuditService,
   ) {}
 
-  async ensureShowcaseSeeded(): Promise<void> {
+  async create(actor: string | { adminId: string }, input: CreateSponsorshipDto) {
     await this.programsService.ensureSeeded();
-
-    const [existing] = await this.dbService.db
-      .select({ id: sponsorships.id })
-      .from(sponsorships)
-      .where(eq(sponsorships.slug, 'legacy-of-traditions'))
-      .limit(1);
-
-    if (existing) {
-      return;
-    }
-
-    const beninPrograms = await this.dbService.db
-      .select({ id: programs.id, slug: programs.slug })
-      .from(programs)
-      .where(
-        inArray(programs.slug, [
-          'benin-river-fiber-telecoms-bootcamp',
-          'benin-river-digital-ict-operations',
-        ]),
-      );
-
-    await this.dbService.db.transaction(async (tx) => {
-      const [created] = await tx
-        .insert(sponsorships)
-        .values({
-          slug: 'legacy-of-traditions',
-          sponsorName: 'Legacy of Traditions',
-          sponsorType: 'ORGANIZATION',
-          amountNgn: 20000000,
-          targetState: 'Delta',
-          targetLga: 'Warri North',
-          targetLocationLabel: 'Benin River',
-          targetBeneficiaries: 200,
-          ageRangeLabel: '18-34',
-          programCount: beninPrograms.length || 2,
-          sponsorVisibilityEnabled: true,
-          isShowcase: true,
-          status: 'ACTIVE',
-          paymentReference: 'DBI-SHOWCASE-LOT-2026',
-          confirmedAt: new Date(),
-          notes: 'Pilot flagship showcase: 2 programs in Benin River sponsoring 200 youth (ages 18-34).',
-        })
-        .onConflictDoNothing({ target: sponsorships.slug })
-        .returning();
-
-      if (created && beninPrograms.length > 0) {
-        await tx
-          .insert(sponsorshipPrograms)
-          .values(
-            beninPrograms.map((p) => ({
-              sponsorshipId: created.id,
-              programId: p.id,
-            })),
-          )
-          .onConflictDoNothing();
-      }
-    });
-  }
-
-  async create(actorUserId: string, input: CreateSponsorshipDto) {
-    await this.ensureShowcaseSeeded();
+    const sponsorName = input.sponsorName.trim();
+    if (sponsorName.length < 2) throw new BadRequestException('Sponsor name is required');
+    const actorIdentity = typeof actor === 'string' ? { actorUserId: actor } : { actorAdminId: actor.adminId };
 
     const uniqueProgramIds = Array.from(new Set(input.programIds));
     const foundPrograms = await this.dbService.db
@@ -147,21 +95,18 @@ export class SponsorshipService {
     if (loc.error) {
       throw new BadRequestException(loc.error);
     }
-    const slug = `${input.sponsorName
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/(^-|-$)/g, '')}-${Date.now().toString(36)}`;
+    const slugPrefix = sponsorName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '').slice(0, 60);
+    const slug = `${slugPrefix || 'sponsorship'}-${randomUUID()}`;
 
     const created = await this.dbService.db.transaction(async (tx) => {
       const [sponsorship] = await tx
         .insert(sponsorships)
         .values({
           slug,
-          sponsorName: input.sponsorName.trim(),
+          sponsorName,
           sponsorType: input.sponsorType,
           organizationId: input.organizationId ?? null,
-          ownerUserId: actorUserId,
+          ownerUserId: typeof actor === 'string' ? actor : null,
           amountNgn: input.amountNgn,
           targetState: loc.state ?? null,
           targetLga: loc.lga ?? null,
@@ -183,19 +128,15 @@ export class SponsorshipService {
         })),
       );
 
-      return sponsorship;
-    });
+      await this.audit.record({
+        ...actorIdentity,
+        action: typeof actor === 'string' ? 'SPONSORSHIP_PLEDGED' : ADMIN_PLEDGE_ACTION,
+        targetType: 'SPONSORSHIP',
+        targetId: sponsorship.id,
+        metadata: { sponsorName, amountNgn: sponsorship.amountNgn, programIds: uniqueProgramIds },
+      }, tx);
 
-    await this.audit.record({
-      actorUserId,
-      action: 'SPONSORSHIP_PLEDGED',
-      targetType: 'SPONSORSHIP',
-      targetId: created.id,
-      metadata: {
-        sponsorName: created.sponsorName,
-        amountNgn: created.amountNgn,
-        programIds: uniqueProgramIds,
-      },
+      return sponsorship;
     });
 
     return {
@@ -205,15 +146,19 @@ export class SponsorshipService {
   }
 
   async getShowcase() {
-    await this.ensureShowcaseSeeded();
 
     const showcaseRows = await this.dbService.db
       .select()
       .from(sponsorships)
-      .where(eq(sponsorships.isShowcase, true))
+      .where(and(
+        eq(sponsorships.isShowcase, true),
+        eq(sponsorships.status, 'ACTIVE'),
+        isNotNull(sponsorships.confirmedByAdminId),
+        ne(sponsorships.slug, SEEDED_SHOWCASE_SLUG),
+      ))
       .orderBy(desc(sponsorships.createdAt));
 
-    const items = await Promise.all(showcaseRows.map((row) => this.buildImpactSummary(row)));
+    const items = await Promise.all(showcaseRows.map((row) => this.buildImpactSummary(row, true)));
 
     return {
       total: items.length,
@@ -222,12 +167,9 @@ export class SponsorshipService {
   }
 
   async getImpactReport(actor: string | { adminId: string }, sponsorshipId: string) {
-    await this.ensureShowcaseSeeded();
 
     const sponsorship = await this.getSponsorshipOrThrow(sponsorshipId);
-    if (!sponsorship.isShowcase) {
-      if (typeof actor === 'string') await this.assertCanManageSponsorship(actor, sponsorship);
-    }
+    if (typeof actor === 'string') await this.assertCanManageSponsorship(actor, sponsorship);
 
     return this.buildImpactSummary(sponsorship);
   }
@@ -258,6 +200,36 @@ export class SponsorshipService {
       }).where(eq(sponsorships.id, sponsorshipId)).returning();
       await this.audit.record({
         actorAdminId: adminId, action: 'SPONSORSHIP_PAYMENT_CONFIRMED', targetType: 'SPONSORSHIP',
+        targetId: sponsorshipId,
+      }, tx);
+      return updated;
+    });
+  }
+
+  async updateShowcase(adminId: string, sponsorshipId: string, publish: boolean) {
+    return this.dbService.db.transaction(async (tx) => {
+      const [sponsorship] = await tx.select().from(sponsorships).where(eq(sponsorships.id, sponsorshipId)).for('update');
+      if (!sponsorship) throw new NotFoundException('Sponsorship not found');
+      if (publish) {
+        const [creation] = await tx.select({ id: auditLogs.id }).from(auditLogs).where(and(
+          eq(auditLogs.targetType, 'SPONSORSHIP'),
+          eq(auditLogs.targetId, sponsorshipId),
+          eq(auditLogs.action, ADMIN_PLEDGE_ACTION),
+          isNotNull(auditLogs.actorAdminId),
+        )).limit(1);
+        if (!creation || sponsorship.status !== 'ACTIVE' || !sponsorship.confirmedByAdminId
+          || sponsorship.slug === SEEDED_SHOWCASE_SLUG) {
+          throw new ConflictException('Only an admin-created sponsorship with confirmed payment can be published');
+        }
+      }
+
+      if (sponsorship.isShowcase === publish) return sponsorship;
+      const [updated] = await tx.update(sponsorships).set({ isShowcase: publish, updatedAt: new Date() })
+        .where(eq(sponsorships.id, sponsorshipId)).returning();
+      await this.audit.record({
+        actorAdminId: adminId,
+        action: publish ? 'SPONSORSHIP_SHOWCASE_PUBLISHED' : 'SPONSORSHIP_SHOWCASE_UNPUBLISHED',
+        targetType: 'SPONSORSHIP',
         targetId: sponsorshipId,
       }, tx);
       return updated;
@@ -391,7 +363,7 @@ export class SponsorshipService {
         cohortId: input.cohortId,
         userId: targetUser.id,
         sponsorshipId,
-        status: 'ENROLLED',
+        status: 'PENDING_APPROVAL',
         ageBand: input.ageBand?.trim() ?? null,
         notes: input.notes?.trim() ?? null,
       })
@@ -430,14 +402,21 @@ export class SponsorshipService {
       throw new NotFoundException('Sponsored candidate enrollment not found');
     }
 
+    if (existing.status === input.status) return existing;
+    if (!SEAT_STATUSES.some(status => status === existing.status) || !canChangeEnrollment(existing.status, input.status)) {
+      throw new ConflictException('Platform Admin approval is required before changing attendance status');
+    }
+
     const [updated] = await this.dbService.db
       .update(programEnrollments)
       .set({
         status: input.status,
         completedAt: input.status === 'COMPLETED' ? new Date() : existing.completedAt,
       })
-      .where(eq(programEnrollments.id, enrollmentId))
+      .where(and(eq(programEnrollments.id, enrollmentId), eq(programEnrollments.status, existing.status)))
       .returning();
+
+    if (!updated) throw new ConflictException('Platform Admin must approve enrollment before attendance status can change');
 
     await this.audit.record({
       ...(typeof actor === 'string' ? { actorUserId: actor } : { actorAdminId: actor.adminId }),
@@ -517,7 +496,7 @@ export class SponsorshipService {
     };
   }
 
-  private async buildImpactSummary(sponsorship: typeof sponsorships.$inferSelect) {
+  private async buildImpactSummary(sponsorship: typeof sponsorships.$inferSelect, publicShowcase = false) {
     const linkedPrograms = await this.dbService.db
       .select({
         id: programs.id,
@@ -534,7 +513,7 @@ export class SponsorshipService {
         ageBand: programEnrollments.ageBand,
       })
       .from(programEnrollments)
-      .where(eq(programEnrollments.sponsorshipId, sponsorship.id));
+      .where(and(eq(programEnrollments.sponsorshipId, sponsorship.id), inArray(programEnrollments.status, SEAT_STATUSES)));
 
     const ageBandBreakdown: Record<string, number> = {};
     let completedCount = 0;
@@ -559,14 +538,14 @@ export class SponsorshipService {
       programCount: linkedPrograms.length || sponsorship.programCount,
       sponsorVisibilityEnabled: sponsorship.sponsorVisibilityEnabled,
       isShowcase: sponsorship.isShowcase,
-      paymentReference: sponsorship.paymentReference,
+      ...(!publicShowcase && { paymentReference: sponsorship.paymentReference }),
       confirmedAt: sponsorship.confirmedAt,
       programs: linkedPrograms,
       metrics: {
         enrolledCount: enrollments.length >= 10 && (completedCount === 0 || completedCount === enrollments.length
           || (completedCount >= 10 && enrollments.length - completedCount >= 10)) ? enrollments.length : null,
         completedCount: completedCount >= 10 && enrollments.length - completedCount >= 10 ? completedCount : null,
-        ageBandBreakdown: Object.values(ageBandBreakdown).every((size) => size >= 10) ? ageBandBreakdown : {},
+        ageBandBreakdown: !publicShowcase && Object.values(ageBandBreakdown).every((size) => size >= 10) ? ageBandBreakdown : {},
       },
     };
   }

@@ -1,5 +1,5 @@
 export type PassportVisibility = 'PUBLIC' | 'EMPLOYERS_ONLY' | 'PRIVATE';
-export type RplDecisionInput = 'APPROVE' | 'REJECT';
+export type RplDecisionInput = 'APPROVE' | 'REJECT' | 'REQUEST_EVIDENCE' | 'REVOKE';
 
 export function buildDefaultHandle(displayName: string | null | undefined, userId: string): string {
   const base = (displayName ?? 'talent')
@@ -17,8 +17,8 @@ export function buildRplVerifiedLabel(qualificationCode: string | null | undefin
 }
 
 export function validateRplDecision(decision: RplDecisionInput, reason?: string): string | null {
-  if (decision === 'REJECT' && (!reason || reason.trim().length < 3)) {
-    return 'A reason of at least 3 characters is required when rejecting an RPL request';
+  if (decision !== 'APPROVE' && (!reason || reason.trim().length < 3)) {
+    return 'A reason of at least 3 characters is required for this credential decision';
   }
   return null;
 }
@@ -87,4 +87,8 @@ export function formatPublicPassport(input: {
     })),
     qrVerificationPath: `/p/${input.handle}`,
   };
+}
+
+export function isCurrentCredential(expiryDate: string | null, today = new Date().toISOString().slice(0, 10)) {
+  return !expiryDate || (/^\d{4}-\d{2}-\d{2}$/.test(expiryDate) && expiryDate >= today);
 }
