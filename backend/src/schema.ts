@@ -569,6 +569,8 @@ export const sponsorships = pgTable('sponsorships', {
   sponsorVisibilityEnabled: boolean('sponsor_visibility_enabled').default(true).notNull(),
   isShowcase: boolean('is_showcase').default(false).notNull(),
   status: sponsorshipStatusEnum('status').default('PLEDGED').notNull(),
+  invoiceNumber: varchar('invoice_number', { length: 50 }),
+  receiptNumber: varchar('receipt_number', { length: 50 }),
   paymentReference: varchar('payment_reference', { length: 120 }),
   confirmedByUserId: uuid('confirmed_by_user_id').references(() => users.id, { onDelete: 'set null' }),
   confirmedByAdminId: uuid('confirmed_by_admin_id').references(() => platformAdmins.id),
@@ -578,6 +580,8 @@ export const sponsorships = pgTable('sponsorships', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   uniqueIndex('sponsorships_slug_unique').on(table.slug),
+  uniqueIndex('sponsorships_invoice_number_unique').on(table.invoiceNumber),
+  uniqueIndex('sponsorships_receipt_number_unique').on(table.receiptNumber),
   index('sponsorships_org_idx').on(table.organizationId),
   index('sponsorships_owner_idx').on(table.ownerUserId),
 ]);

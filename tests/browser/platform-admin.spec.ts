@@ -275,3 +275,38 @@ test('admin reviews a course request, reserves a seat and exports accepted parti
   await page.getByRole('button', { name: 'Export CSV' }).click();
   expect((await download).suggestedFilename()).toBe('participants.csv');
 });
+
+test('admin confirms a sponsorship payment and sees the issued receipt', async ({ page }) => {
+  const id = '8a685ad9-998b-412f-89db-3b7a480e62cc';
+  const invoiceNumber = 'DBI-INV-2026-TEST';
+  const receiptNumber = 'DBI-RCT-2026-TEST';
+  let confirmed = false;
+  await page.route('**/api/v1/admin/**', async (route) => {
+    const operation = new URL(route.request().url()).pathname.split('/admin/')[1];
+    if (operation === 'auth/refresh') return route.fulfill({ json: { accessToken } });
+    if (operation === 'auth/me') return route.fulfill({ json: operator });
+    if (operation === 'overview') return route.fulfill({ json: {} });
+    if (operation === 'programs') return route.fulfill({ json: [] });
+    if (operation === 'sponsorships/' + id + '/candidates') return route.fulfill({ json: { candidates: [] } });
+    if (operation === 'sponsorships/' + id + '/confirm-payment') {
+      expect(route.request().method()).toBe('PATCH');
+      expect(route.request().postDataJSON()).toEqual({ paymentReference: 'BANK-REF-123' });
+      confirmed = true;
+      return route.fulfill({ json: { receiptNumber } });
+    }
+    expect(operation).toBe('sponsorships/' + id);
+    return route.fulfill({ json: {
+      id, sponsorName: 'Test Partner', amountNgn: 25000, status: confirmed ? 'ACTIVE' : 'PLEDGED',
+      isShowcase: false, sponsorVisibilityEnabled: true, invoiceNumber, receiptNumber: confirmed ? receiptNumber : null,
+      paymentReference: confirmed ? 'BANK-REF-123' : null, programs: [],
+      metrics: { enrolledCount: null, completedCount: null },
+    } });
+  });
+
+  await page.goto('/platform-admin/sponsorships/' + id);
+  await expect(page.getByText(invoiceNumber)).toBeVisible();
+  await page.getByLabel('Payment reference').fill('BANK-REF-123');
+  await page.getByRole('button', { name: 'Confirm payment', exact: true }).click();
+  await expect(page.getByText(receiptNumber)).toBeVisible();
+  await expect(page.getByText('BANK-REF-123')).toBeVisible();
+});
