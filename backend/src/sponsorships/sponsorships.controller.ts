@@ -2,7 +2,7 @@ import { IsIn, IsOptional } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { AdminPageQuery } from '../platform-admin/admin-page.dto';
 import { Body, Controller, Get, Header, Req, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiForbiddenResponse, ApiNotFoundResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiForbiddenResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { AdminRequest, IsolatedAdminGuard } from '../platform-admin/platform-admin.module';
@@ -15,6 +15,25 @@ import {
   UpdateSponsoredCandidateDto,
 } from './sponsorships.dto';
 import { SponsorshipService } from './sponsorships.service';
+
+const billingDocumentResponse = {
+  type: 'object',
+  required: ['id', 'sponsorName', 'amountNgn', 'currency', 'status', 'documentType', 'issuedAt', 'invoiceNumber', 'receiptNumber'],
+  properties: {
+    id: { type: 'string', format: 'uuid' },
+    sponsorName: { type: 'string' },
+    amountNgn: { type: 'integer' },
+    currency: { type: 'string', enum: ['NGN'] },
+    status: { type: 'string', enum: ['PLEDGED', 'ACTIVE', 'COMPLETED'] },
+    documentType: { type: 'string', enum: ['INVOICE', 'RECEIPT'] },
+    issuedAt: { type: 'string', format: 'date-time' },
+    invoiceNumber: { type: 'string', nullable: true },
+    receiptNumber: { type: 'string', nullable: true },
+    paymentInstructions: { type: 'string' },
+    paymentReference: { type: 'string', nullable: true },
+    confirmedAt: { type: 'string', format: 'date-time' },
+  },
+};
 
 @Controller('sponsorships')
 @ApiTags('Sponsorships')
@@ -35,7 +54,48 @@ export class SponsorshipsController {
     return this.sponsorships.create(user.sub, body);
   }
 
+  @Get('me')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'List personal and organization sponsorships (organization owner or admin)' })
+  @ApiOkResponse({ schema: { type: 'array', items: { type: 'object', properties: {
+    id: { type: 'string', format: 'uuid' },
+    organizationId: { type: 'string', format: 'uuid', nullable: true },
+    sponsorName: { type: 'string' },
+    sponsorType: { type: 'string', enum: ['INDIVIDUAL', 'ORGANIZATION'] },
+    status: { type: 'string', enum: ['PLEDGED', 'CONFIRMED_BY_DBI', 'ACTIVE', 'COMPLETED'] },
+    amountNgn: { type: 'integer' },
+    invoiceNumber: { type: 'string', nullable: true },
+    receiptNumber: { type: 'string', nullable: true },
+    paymentReference: { type: 'string', nullable: true },
+    confirmedAt: { type: 'string', format: 'date-time', nullable: true },
+    targetState: { type: 'string', nullable: true },
+    targetLga: { type: 'string', nullable: true },
+    targetBeneficiaries: { type: 'integer' },
+    sponsorVisibilityEnabled: { type: 'boolean' },
+    programs: { type: 'array', items: { type: 'object', properties: {
+      id: { type: 'string', format: 'uuid' }, slug: { type: 'string' }, title: { type: 'string' },
+    } } },
+  } } } })
+  listMine(@CurrentUser() user: AuthenticatedUser) {
+    return this.sponsorships.listMine(user.sub);
+  }
+
+  @Get(':id/invoice')
+  @ApiOkResponse({ schema: billingDocumentResponse })
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Get a pledged invoice or confirmed receipt (personal sponsor or organization owner/admin)' })
+  @ApiForbiddenResponse({ description: 'Sponsorship billing access is required' })
+  @ApiNotFoundResponse({ description: 'Sponsorship or billing document not found' })
+  invoice(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.sponsorships.getInvoice(user.sub, id);
+  }
+
   @Get(':id/impact-report')
+  @Header('Cache-Control', 'private, no-store')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'View sponsorship impact report (sponsoring organization or owner)' })
@@ -48,7 +108,7 @@ export class SponsorshipsController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'List candidates sponsored under this sponsorship (Sponsor or DBI Admin)' })
-  @ApiForbiddenResponse({ description: 'Only the sponsor, sponsoring organization, or DBI Admin can view candidates' })
+  @ApiForbiddenResponse({ description: 'A verified sponsoring organization owner/admin or DBI Admin is required' })
   listCandidates(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.sponsorships.listCandidates(user.sub, id);
   }
@@ -124,6 +184,14 @@ export class AdminSponsorshipsController {
   updateShowcase(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string,
     @Body() body: UpdateSponsorshipShowcaseDto) {
     return this.sponsorships.updateShowcase(request.admin.id, id, body.published);
+  }
+
+  @Get(':id/invoice')
+  @ApiOkResponse({ schema: billingDocumentResponse })
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Get a sponsorship invoice or confirmed receipt as a DBI admin' })
+  invoice(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.sponsorships.getInvoice({ adminId: request.admin.id }, id);
   }
 
   @Get([':id', ':id/impact-report'])

@@ -1049,7 +1049,9 @@ function Opportunities({ call }: { call: AdminCall }) {
 type Sponsor = { id: string; sponsorName: string; status: string; amountNgn: number; isShowcase: boolean };
 type Impact = Sponsor & {
   sponsorVisibilityEnabled: boolean;
-  paymentReference?: string;
+  paymentReference?: string | null;
+  invoiceNumber?: string | null;
+  receiptNumber?: string | null;
   programs: { id: string }[];
   metrics: { enrolledCount: number | null; completedCount: number | null };
 };
@@ -1277,6 +1279,16 @@ function Sponsorships({ call, sponsorshipId }: { call: AdminCall; sponsorshipId?
                     await call(path + '/showcase', { published: !sponsor.isShowcase }, 'PATCH');
                     await impact.reload();
                   })}>{sponsor.isShowcase ? 'Unpublish showcase' : 'Publish showcase'}</button>
+                </section>
+              )}
+              {(sponsor.invoiceNumber || sponsor.receiptNumber) && (
+                <section className="pa-card">
+                  <h2>Billing documents</h2>
+                  <dl>
+                    {sponsor.invoiceNumber && <><dt>Invoice number</dt><dd>{sponsor.invoiceNumber}</dd></>}
+                    {sponsor.receiptNumber && <><dt>Receipt number</dt><dd>{sponsor.receiptNumber}</dd></>}
+                    {sponsor.paymentReference && <><dt>Payment reference</dt><dd>{sponsor.paymentReference}</dd></>}
+                  </dl>
                 </section>
               )}
               {sponsor.status === 'PLEDGED' && !sponsor.isShowcase && (
