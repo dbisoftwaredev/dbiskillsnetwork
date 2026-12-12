@@ -24,9 +24,11 @@ function useWork() {
   return { ...status, run };
 }
 
-function useResource<T>(call: AdminCall, path: string | null) {
+export function useResource<T>(call: AdminCall, path: string | null) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => setAttempt((value) => value + 1);
   const reload = useCallback(async () => {
     if (path) setData(await call<T>(path));
   }, [call, path]);
@@ -46,8 +48,8 @@ function useResource<T>(call: AdminCall, path: string | null) {
     return () => {
       current = false;
     };
-  }, [call, path]);
-  return { data, error, reload };
+  }, [call, path, attempt]);
+  return { data, error, reload, retry, loading: !!path && data === undefined && !error };
 }
 
 const pageSize = 25;
@@ -1441,6 +1443,7 @@ function Audit({ call }: { call: AdminCall }) {
       actorAdminId?: string;
       actorName?: string | null;
       actorEmail?: string | null;
+      metadata?: { reason?: string } | null;
       createdAt: string;
     }[]
   >(call, '/audit-logs?' + filters.toString());
@@ -1488,7 +1491,10 @@ function Audit({ call }: { call: AdminCall }) {
               <tbody>
                 {rows.data?.map((row) => (
                   <tr key={row.id}>
-                    <td><span className="pa-pill pa-pill-navy">{row.action}</span></td>
+                    <td>
+                      <span className="pa-pill pa-pill-navy">{row.action}</span>
+                      {row.metadata?.reason && <div className="pa-meta break-word">{row.metadata.reason}</div>}
+                    </td>
                     <td>
                       <strong>{row.targetType}</strong>
                       {row.targetId && <div className="pa-meta break-word">{row.targetId}</div>}

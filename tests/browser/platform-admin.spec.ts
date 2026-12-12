@@ -46,7 +46,7 @@ test('admin completes MFA and requests password recovery', async ({ page }) => {
 });
 
 test('super admin invites an operator and sends a public user reset', async ({ page, isMobile }) => {
-  const user = { id: 'public-user', email: 'talent@example.test', accountType: 'TALENT' };
+  const user = { id: 'public-user', email: 'talent@example.test', accountType: 'TALENT', createdAt: '2026-12-09T12:00:00Z', suspendedAt: null as string | null };
   await page.route('**/api/v1/admin/**', async (route) => {
     const url = new URL(route.request().url());
     const operation = url.pathname.split('/admin/')[1];
@@ -60,9 +60,18 @@ test('super admin invites an operator and sends a public user reset', async ({ p
       expect(input).toEqual({ firstName: 'New', lastName: 'Admin', email: 'admin@example.test', role: 'DBI_ADMIN' });
       return route.fulfill({ status: 201, json: { ...input, id: 'admin-invite', isActive: false } });
     }
-    if (operation === 'users') {
-      expect(url.searchParams.get('email')).toBe(user.email);
-      return route.fulfill({ json: [user] });
+    if (operation === 'users/directory') {
+      const q = url.searchParams.get('q');
+      if (q) expect(q).toBe(user.email);
+      return route.fulfill({ json: { items: q ? [user] : [], hasMore: false } });
+    }
+    if (operation === 'users/public-user') return route.fulfill({ json: user });
+    if (operation === 'users/public-user/status') {
+      expect(route.request().method()).toBe('PATCH');
+      const input = route.request().postDataJSON();
+      expect(input).toEqual({ suspended: !user.suspendedAt, reason: 'Support case' });
+      user.suspendedAt = input.suspended ? '2026-12-09T12:00:00Z' : null;
+      return route.fulfill({ json: { suspendedAt: user.suspendedAt } });
     }
     expect(operation).toBe('users/public-user/password-reset');
     return route.fulfill({ status: 202 });
@@ -76,11 +85,45 @@ test('super admin invites an operator and sends a public user reset', async ({ p
   await expect(page.getByText('Invitation sent.')).toBeVisible();
   const openNavigation = page.getByRole('button', { name: 'Open navigation' });
   if (await openNavigation.isVisible()) await openNavigation.click();
-  await page.getByRole('link', { name: 'User password resets' }).click();
-  await page.getByLabel('Account email').fill(user.email);
-  await page.getByRole('button', { name: 'Find account' }).click();
+  await page.getByRole('link', { name: 'Users', exact: true }).click();
+  await page.getByLabel('Name or email').fill(user.email);
+  await page.getByRole('button', { name: 'Apply filters' }).click();
+  await page.getByRole('link', { name: user.email }).click();
   await page.getByRole('button', { name: 'Send reset link' }).click();
-  await expect(page.getByText('Reset link sent to ' + user.email + '.')).toBeVisible();
+  await expect(page.getByText('Password reset requested for ' + user.email + '.')).toBeVisible();
+  for (const action of ['Suspend', 'Restore']) {
+    await page.getByRole('button', { name: action + ' account' }).click();
+    await page.getByLabel('Reason').fill('Support case');
+    await page.getByRole('button', { name: 'Confirm ' + action.toLowerCase() }).click();
+  }
+  await expect(page.getByText('Account restored.')).toBeVisible();
+});
+
+test('super admin reviews signup numbers for a selected period', async ({ page }) => {
+  await page.route('**/api/v1/admin/**', (route) => {
+    const url = new URL(route.request().url());
+    const endpoint = url.pathname.split('/admin/')[1];
+    if (endpoint === 'auth/refresh') return route.fulfill({ json: { accessToken } });
+    if (endpoint === 'auth/me') return route.fulfill({ json: operator });
+    if (endpoint === 'overview') return route.fulfill({ json: {} });
+    expect(endpoint).toBe('user-stats');
+    const from = url.searchParams.get('from') ?? '2026-11-10';
+    const through = url.searchParams.get('through') ?? '2026-12-09';
+    return route.fulfill({ json: {
+      total: 5, talent: 4, organizationRepresentatives: 1, verified: 4,
+      pendingVerification: 1, suspended: 1, registrations: 2, from, through,
+      daily: [{ date: through, count: 2 }],
+    } });
+  });
+
+  await page.goto('/platform-admin');
+  await expect(page.getByRole('heading', { name: 'User statistics' })).toBeVisible();
+  await page.getByLabel('Registration start date').fill('2026-12-01');
+  await page.getByLabel('Registration end date').fill('2026-12-03');
+  await page.getByRole('button', { name: 'Update registration period' }).click();
+  await expect(page.getByText('2 from 2026-12-01 through 2026-12-03 (Lagos time)')).toBeVisible();
+  await page.getByText('Daily registrations').click();
+  await expect(page.getByRole('rowheader', { name: '2026-12-03' })).toBeVisible();
 });
 
 test('admin redeems a reset link and returns to sign-in', async ({ page }) => {

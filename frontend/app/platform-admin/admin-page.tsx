@@ -16,6 +16,7 @@ import {
   ShieldIcon,
   TagsIcon,
 } from './icons';
+import { UserDetail, UserDirectory, UserStatistics } from './portal-users';
 import Operations, {
   Overview,
   PageNavigation,
@@ -36,7 +37,6 @@ type Profile = {
   isActive: boolean;
   invitationPending?: boolean; invitationExpired?: boolean; invitationExpiresAt?: string | null;
 };
-type PublicUser = { id: string; email: string; accountType: string };
 type OverviewCounts = Record<string, number>;
 
 const root = '/platform-admin';
@@ -51,7 +51,7 @@ const pageMeta: Record<Exclude<Page, PublicPage>, { title: string; subtitle: str
   sponsorships: { title: 'Direct Sponsorships', subtitle: 'Confirm sponsor payments, manage funded candidates, and track impact', group: 'Operations' },
   opportunities: { title: 'Platform Opportunities', subtitle: 'Post jobs, internships, or sponsored seats and review consenting applicants', group: 'Operations' },
   admins: { title: 'Admin Accounts', subtitle: 'Invite DBI operations staff and manage Super Admin permissions', group: 'Governance' },
-  users: { title: 'User Password Resets', subtitle: 'Send one-time recovery links to public talent or organization accounts', group: 'Governance' },
+  users: { title: 'Users', subtitle: 'Manage talent and organization representative accounts', group: 'Governance' },
   audit: { title: 'Audit Log', subtitle: 'Immutable governance history of admin and verification actions', group: 'Governance' },
 };
 
@@ -436,64 +436,6 @@ function AdminAccounts({ call, operatorId }: { call: AdminCall; operatorId: stri
   );
 }
 
-function UserResets({ call }: { call: AdminCall }) {
-  const [user, setUser] = useState<PublicUser>();
-  const action = useAction();
-
-  function find(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    setUser(undefined);
-    void action.run(async () => {
-      const [match] = await call<PublicUser[]>('/users?' + new URLSearchParams({ email: String(data.get('email')) }));
-      setUser(match);
-      if (!match) action.setStatus('No public account has that email.');
-    });
-  }
-
-  return (
-    <div className="pa-stack">
-      <div className="pa-page-head">
-        <div>
-          <h1>User password resets</h1>
-          <p className="pa-page-sub">Look up a public talent or organization account and issue a password reset link.</p>
-        </div>
-      </div>
-
-      <section className="pa-card" style={{ maxWidth: '38rem' }}>
-        <div className="pa-card-head">
-          <h2>Find public account</h2>
-        </div>
-        <form method="post" onSubmit={find}>
-          <label>Account email<input type="email" name="email" placeholder="user@example.com" required /></label>
-          <button disabled={action.pending}>Find account</button>
-        </form>
-        {user && (
-          <div className="pa-selected">
-            <div>
-              <strong>{user.email}</strong>
-              <div className="pa-meta">Account type: {user.accountType}</div>
-            </div>
-            <button
-              type="button"
-              disabled={action.pending}
-              onClick={() =>
-                void action.run(async () => {
-                  await call('/users/' + user.id + '/password-reset', {});
-                  action.setStatus('Reset link sent to ' + user.email + '.');
-                })
-              }
-            >
-              Send reset link
-            </button>
-          </div>
-        )}
-        <Feedback {...action} />
-      </section>
-    </div>
-  );
-}
-
 function ConsoleNav({
   page,
   superAdmin,
@@ -517,7 +459,7 @@ function ConsoleNav({
 
   const govItems: Array<{ id: Exclude<Page, PublicPage>; href: string; label: string; icon: ReactNode }> = [
     { id: 'admins', href: root + '/admins', label: 'Admin accounts', icon: <ShieldIcon /> },
-    { id: 'users', href: root + '/users', label: 'User password resets', icon: <KeyIcon /> },
+    { id: 'users', href: root + '/users', label: 'Users', icon: <KeyIcon /> },
     { id: 'audit', href: root + '/audit', label: 'Audit log', icon: <AuditIcon /> },
   ];
 
@@ -609,7 +551,7 @@ function ConsoleSkeleton({ page }: { page: Exclude<Page, PublicPage> }) {
   );
 }
 
-function Console({ page, sponsorshipId }: { page: Exclude<Page, PublicPage>; sponsorshipId?: string }) {
+function Console({ page, sponsorshipId, userId }: { page: Exclude<Page, PublicPage>; sponsorshipId?: string; userId?: string }) {
   const [profile, setProfile] = useState<Profile>();
   const [call, setCall] = useState<AdminCall>();
   const [counts, setCounts] = useState<OverviewCounts>();
@@ -731,7 +673,10 @@ function Console({ page, sponsorshipId }: { page: Exclude<Page, PublicPage>; spo
         <main className="pa-content">
           <Feedback {...action} />
           {page === 'home' ? (
-            <Overview call={call} name={profile.firstName + ' ' + profile.lastName} />
+            <div className="pa-stack">
+              <Overview call={call} name={profile.firstName + ' ' + profile.lastName} />
+              {superAdmin && <UserStatistics call={call} />}
+            </div>
           ) : !superAdmin && (page === 'admins' || page === 'users' || page === 'audit') ? (
             <section className="pa-card">
               <h1>Access restricted</h1>
@@ -740,7 +685,7 @@ function Console({ page, sponsorshipId }: { page: Exclude<Page, PublicPage>; spo
           ) : page === 'admins' ? (
             <AdminAccounts call={call} operatorId={profile.id} />
           ) : page === 'users' ? (
-            <UserResets call={call} />
+            userId ? <UserDetail call={call} id={userId} /> : <UserDirectory call={call} />
           ) : (
             <Operations page={page} call={call} sponsorshipId={sponsorshipId} />
           )}
@@ -756,10 +701,10 @@ function expiresSoon(token: string) {
   return claims.exp * 1000 < Date.now() + 15_000;
 }
 
-export default function AdminPage({ page, sponsorshipId }: { page: Page; sponsorshipId?: string }) {
+export default function AdminPage({ page, sponsorshipId, userId }: { page: Page; sponsorshipId?: string; userId?: string }) {
   return page === 'login' || page === 'setup' || page === 'reset-password' ? (
     <AuthForm page={page} />
   ) : (
-    <Console page={page} sponsorshipId={sponsorshipId} />
+    <Console page={page} sponsorshipId={sponsorshipId} userId={userId} />
   );
 }

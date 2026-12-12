@@ -80,6 +80,8 @@ export const users = pgTable('users', {
   accountTypeSelectedAt: timestamp('account_type_selected_at', { withTimezone: true }),
   platformRole: platformRoleEnum('platform_role').default('NONE').notNull(),
   emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
+  suspendedAt: timestamp('suspended_at', { withTimezone: true }),
+  sessionVersion: integer('session_version').default(0).notNull(),
   mfaEnabled: boolean('mfa_enabled').default(false).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),

@@ -106,6 +106,13 @@
       "when": 1796898785957,
       "tag": "0014_third_amphibian",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797084433396,
+      "tag": "0014_portal_user_suspension",
+      "breakpoints": true
     }
   ]
 }
