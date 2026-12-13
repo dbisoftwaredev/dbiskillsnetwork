@@ -1,3 +1,4 @@
+import { StorageService } from '../storage/storage.service';
 import { createHash } from 'node:crypto';
 import {
   BadRequestException,
@@ -6,7 +7,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, ne } from 'drizzle-orm';
 import { AuditService } from '../audit/audit.service';
 import { DatabaseService } from '../database';
 import {
@@ -17,14 +18,18 @@ import {
   passportSkills,
   skills,
   talentProfiles,
+  talentProfileEntries,
   taxonomyDomains,
   userProfiles,
   users,
+  workflowNotifications,
 } from '../schema';
 import {
   AddPassportSkillDto,
   DecideRplDto,
+  PrivateProfileEntryDto,
   SubmitCredentialDto,
+  UpdateCredentialEvidenceDto,
   UpdatePassportVisibilityDto,
   UpdateTalentProfileDto,
 } from './passport.dto';
@@ -33,6 +38,7 @@ import {
   buildRplVerifiedLabel,
   canAccessPassport,
   formatPublicPassport,
+  isCurrentCredential,
   validateRplDecision,
 } from './passport.policy';
 
@@ -41,6 +47,7 @@ export class PassportService {
   constructor(
     private readonly database: DatabaseService,
     private readonly audit: AuditService,
+    private readonly storage: StorageService,
   ) {}
 
   private async ensureTalentProfile(userId: string) {
@@ -88,6 +95,7 @@ export class PassportService {
         selfRating: passportSkills.selfRating,
         verificationSource: passportSkills.verificationSource,
         verifiedLabel: passportSkills.verifiedLabel,
+        verifiedCredentialId: passportSkills.verifiedCredentialId,
         evidenceNote: passportSkills.evidenceNote,
       })
       .from(passportSkills)
@@ -95,6 +103,31 @@ export class PassportService {
       .innerJoin(taxonomyDomains, eq(skills.domainId, taxonomyDomains.id))
       .where(eq(passportSkills.userId, userId))
       .orderBy(asc(taxonomyDomains.displayOrder), asc(skills.name));
+  }
+
+  listPrivateEntries(userId: string, offset: number, limit: number) {
+    return this.database.db.select().from(talentProfileEntries).where(eq(talentProfileEntries.userId, userId))
+      .orderBy(desc(talentProfileEntries.createdAt), talentProfileEntries.id).limit(limit).offset(offset);
+  }
+
+  async savePrivateEntry(userId: string, input: PrivateProfileEntryDto, id?: string) {
+    const values = { kind: input.kind, title: input.title.trim(), organization: input.organization?.trim() || null,
+      description: input.description?.trim() || null };
+    if (values.title.length < 2) throw new BadRequestException('Title is required');
+    const [item] = id
+      ? await this.database.db.update(talentProfileEntries).set(values)
+        .where(and(eq(talentProfileEntries.id, id), eq(talentProfileEntries.userId, userId))).returning()
+      : await this.database.db.insert(talentProfileEntries).values({ ...values, userId }).returning();
+    if (!item) throw new NotFoundException('Private profile entry not found');
+    return item;
+  }
+
+  async deletePrivateEntry(userId: string, id: string) {
+    const [deleted] = await this.database.db.delete(talentProfileEntries)
+      .where(and(eq(talentProfileEntries.id, id), eq(talentProfileEntries.userId, userId)))
+      .returning({ id: talentProfileEntries.id });
+    if (!deleted) throw new NotFoundException('Private profile entry not found');
+    return { id, deleted: true };
   }
 
   async getMyProfile(userId: string) {
@@ -316,8 +349,19 @@ export class PassportService {
       .where(eq(userProfiles.userId, tp.userId))
       .limit(1);
     const skillViews = await this.fetchSkillViews(tp.userId);
+    const published = await this.database.db.select({
+      id: credentialWalletItems.id, title: credentialWalletItems.title, issuer: credentialWalletItems.issuer,
+      issueDate: credentialWalletItems.issueDate, expiryDate: credentialWalletItems.expiryDate,
+      verifiedAt: credentialWalletItems.decidedAt, mappedSkillIds: credentialWalletItems.mappedSkillIds,
+    }).from(credentialWalletItems).where(and(eq(credentialWalletItems.userId, tp.userId),
+      eq(credentialWalletItems.rplStatus, 'APPROVED'), eq(credentialWalletItems.publicVisible, true)));
+    const credentials = published.filter(item => isCurrentCredential(item.expiryDate));
+    const publicSkills = skillViews.filter(skill => skill.evidenceTier === 'VERIFIED' && skill.confidence === 'VERIFIED'
+      && (skill.verificationSource !== 'RPL_CERTIFICATION'
+        || credentials.some(credential => credential.id === skill.verifiedCredentialId)));
 
-    return formatPublicPassport({
+    return {
+      ...formatPublicPassport({
       handle: tp.handle,
       displayName: userProfile?.displayName ?? null,
       headline: tp.headline,
@@ -328,12 +372,55 @@ export class PassportService {
       primaryGoal: userProfile?.primaryGoal ?? null,
       targetOccupation: userProfile?.targetOccupation ?? null,
       availabilityStatus: tp.availabilityStatus,
-      visibility: tp.passportVisibility,
-      skills: skillViews,
+        visibility: tp.passportVisibility,
+        skills: publicSkills,
+      }),
+      credentials: credentials.map(({ mappedSkillIds, ...credential }) => ({
+        ...credential,
+        status: 'VERIFIED',
+        verificationMethod: 'RPL',
+        competencies: publicSkills.filter(skill => mappedSkillIds.includes(skill.skillId))
+          .map(skill => ({ id: skill.skillId, name: skill.skillName })),
+      })),
+    };
+  }
+
+
+  private async requireCredentialEvidence(userId: string, key: string) {
+    if (!key?.startsWith('rpl-credential/' + userId + '/')) throw new BadRequestException('Upload credential evidence first');
+    await this.storage.requireUploadedObject(userId, key);
+  }
+
+  async updateCredentialVisibility(userId: string, credentialId: string, publicVisible: boolean) {
+    const [item] = await this.database.db.update(credentialWalletItems).set({ publicVisible, updatedAt: new Date() })
+      .where(and(eq(credentialWalletItems.id, credentialId), eq(credentialWalletItems.userId, userId),
+        publicVisible ? eq(credentialWalletItems.rplStatus, 'APPROVED') : undefined))
+      .returning({ id: credentialWalletItems.id, publicVisible: credentialWalletItems.publicVisible });
+    if (!item) throw new NotFoundException('Eligible credential not found');
+    return item;
+  }
+
+  async resubmitEvidence(userId: string, id: string, input: UpdateCredentialEvidenceDto) {
+    const objectKey = input.objectKey.trim();
+    await this.requireCredentialEvidence(userId, objectKey);
+    return this.database.db.transaction(async (tx) => {
+      const [item] = await tx.update(credentialWalletItems).set({
+        objectKey, documentName: input.documentName.trim(), documentSha256: input.documentSha256,
+        rplStatus: 'PENDING', updatedAt: new Date(),
+      }).where(and(eq(credentialWalletItems.id, id), eq(credentialWalletItems.userId, userId),
+        eq(credentialWalletItems.rplStatus, 'EVIDENCE_REQUIRED'))).returning();
+      if (!item) throw new NotFoundException('Credential awaiting evidence not found');
+      await this.audit.record({ actorUserId: userId, action: 'RPL_EVIDENCE_RESUBMITTED',
+        targetType: 'CREDENTIAL_WALLET_ITEM', targetId: id }, tx);
+      return item;
     });
   }
 
   async submitCredential(userId: string, input: SubmitCredentialDto) {
+    if (input.issueDate && input.expiryDate && input.issueDate > input.expiryDate) {
+      throw new BadRequestException('Expiry date must be on or after issue date');
+    }
+    await this.requireCredentialEvidence(userId, input.objectKey.trim());
     await this.ensureTalentProfile(userId);
     const validSkills = await this.database.db
       .select({ id: skills.id })
@@ -352,7 +439,7 @@ export class PassportService {
         issuer: input.issuer.trim(),
         documentName: input.documentName.trim(),
         documentSha256: input.documentSha256,
-        objectKey: input.objectKey?.trim() || null,
+        objectKey: input.objectKey.trim(),
         issueDate: input.issueDate?.trim() || null,
         expiryDate: input.expiryDate?.trim() || null,
         mappedSkillIds: input.mappedSkillIds,
@@ -405,9 +492,10 @@ export class PassportService {
     return { deleted: true, id: credentialId };
   }
 
-  listPendingRplVerifications(offset = 0, limit = 100) {
-    return this.database.db
+  async listPendingRplVerifications(offset = 0, limit = 100, status: 'PENDING' | 'APPROVED' | 'EVIDENCE_REQUIRED' = 'PENDING') {
+    const items = await this.database.db
       .select({
+        rplStatus: credentialWalletItems.rplStatus,
         credentialId: credentialWalletItems.id,
         userId: credentialWalletItems.userId,
         talentEmail: users.email,
@@ -424,13 +512,18 @@ export class PassportService {
       })
       .from(credentialWalletItems)
       .innerJoin(users, eq(credentialWalletItems.userId, users.id))
-      .where(eq(credentialWalletItems.rplStatus, 'PENDING'))
+      .where(eq(credentialWalletItems.rplStatus, status))
       .orderBy(asc(credentialWalletItems.createdAt), credentialWalletItems.id).limit(limit).offset(offset);
+    const ids = [...new Set(items.flatMap(item => item.mappedSkillIds))];
+    const taxonomy = ids.length ? await this.database.db.select({ id: skills.id, name: skills.name })
+      .from(skills).where(inArray(skills.id, ids)) : [];
+    return items.map(item => ({ ...item, competencies: taxonomy.filter(skill => item.mappedSkillIds.includes(skill.id)) }));
+
   }
 
   async getReviewEvidence(credentialId: string, adminId: string) {
     const [item] = await this.database.db.select({ userId: credentialWalletItems.userId, objectKey: credentialWalletItems.objectKey })
-      .from(credentialWalletItems).where(and(eq(credentialWalletItems.id, credentialId), eq(credentialWalletItems.rplStatus, 'PENDING')));
+      .from(credentialWalletItems).where(eq(credentialWalletItems.id, credentialId));
     if (!item?.objectKey?.startsWith('rpl-credential/' + item.userId + '/')) throw new NotFoundException('Review evidence not found');
     await this.audit.record({ actorAdminId: adminId, action: 'RPL_EVIDENCE_VIEWED', targetType: 'CREDENTIAL_WALLET_ITEM', targetId: credentialId });
     return { userId: item.userId, objectKey: item.objectKey };
@@ -444,17 +537,36 @@ export class PassportService {
       const [item] = await tx
         .select()
         .from(credentialWalletItems)
-        .where(and(eq(credentialWalletItems.id, credentialId), eq(credentialWalletItems.rplStatus, 'PENDING')))
+        .where(eq(credentialWalletItems.id, credentialId))
         .limit(1)
         .for('update');
-      if (!item) throw new NotFoundException('No pending RPL verification found for this credential');
+      if (!item) throw new NotFoundException('Credential not found');
+      if (input.decision === 'REVOKE' ? item.rplStatus !== 'APPROVED' : item.rplStatus !== 'PENDING') {
+        throw new ConflictException('This credential is not eligible for that decision');
+      }
+      const selectedSkillIds = [...new Set(input.verifiedSkillIds ?? [])];
+      if (input.decision === 'APPROVE') {
+        if (input.reviewConfirmed !== true || !input.reason?.trim()) {
+          throw new BadRequestException('Approval requires a review reason and completed credential checks');
+        }
+        if (!item.objectKey || !isCurrentCredential(item.expiryDate)) {
+          throw new BadRequestException('Current credential evidence is required for approval');
+        }
+        if (selectedSkillIds.length > 0) {
+          const known = await tx.select({ id: skills.id }).from(skills).where(inArray(skills.id, selectedSkillIds));
+          if (known.length !== selectedSkillIds.length) throw new BadRequestException('Unknown verified competency');
+        }
+      }
 
       const now = new Date();
-      const status = input.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED';
+      const statuses = { APPROVE: 'APPROVED', REJECT: 'REJECTED', REQUEST_EVIDENCE: 'EVIDENCE_REQUIRED', REVOKE: 'REVOKED' } as const;
+      const status = statuses[input.decision];
       await tx
         .update(credentialWalletItems)
         .set({
           rplStatus: status,
+          ...(status === 'APPROVED' && { mappedSkillIds: selectedSkillIds }),
+          ...(status === 'REVOKED' && { publicVisible: false }),
           decidedByAdminId: adminId,
           decisionReason: input.reason?.trim() || null,
           decidedAt: now,
@@ -465,7 +577,7 @@ export class PassportService {
       let verifiedLabel: string | null = null;
       if (input.decision === 'APPROVE') {
         verifiedLabel = buildRplVerifiedLabel(item.qualificationCode, item.title);
-        for (const skillId of item.mappedSkillIds) {
+        for (const skillId of selectedSkillIds) {
           await tx
             .insert(passportSkills)
             .values({
@@ -480,6 +592,7 @@ export class PassportService {
             })
             .onConflictDoUpdate({
               target: [passportSkills.userId, passportSkills.skillId],
+              setWhere: ne(passportSkills.verificationSource, 'SKILLVERIFY_ASSESSMENT'),
               set: {
                 evidenceTier: 'VERIFIED',
                 confidence: 'VERIFIED',
@@ -494,22 +607,28 @@ export class PassportService {
 
       await this.audit.record({
         actorAdminId: adminId,
-        action: input.decision === 'APPROVE' ? 'RPL_VERIFICATION_APPROVED' : 'RPL_VERIFICATION_REJECTED',
+        action: 'RPL_VERIFICATION_' + status,
         targetType: 'CREDENTIAL_WALLET_ITEM',
         targetId: credentialId,
         metadata: {
           talentUserId: item.userId,
+          reviewConfirmed: input.reviewConfirmed ?? undefined,
+          internalNotes: input.internalNotes?.trim() || undefined,
           mappedSkillIds: item.mappedSkillIds,
           verifiedLabel,
           reason: input.reason?.trim() || null,
         },
       }, tx);
 
+      await tx.insert(workflowNotifications).values({
+        userId: item.userId, resource: 'CREDENTIAL', resourceId: credentialId,
+        status, message: input.reason?.trim() || null,
+      });
       return {
         credentialId,
         rplStatus: status,
         verifiedLabel,
-        promotedSkillIds: input.decision === 'APPROVE' ? item.mappedSkillIds : [],
+        promotedSkillIds: input.decision === 'APPROVE' ? selectedSkillIds : [],
       };
     });
   }

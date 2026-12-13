@@ -11,6 +11,7 @@ import {
   ConfirmSponsorshipPaymentDto,
   CreateSponsorshipDto,
   UpdateSponsorVisibilityDto,
+  UpdateSponsorshipShowcaseDto,
   UpdateSponsoredCandidateDto,
 } from './sponsorships.dto';
 import { SponsorshipService } from './sponsorships.service';
@@ -107,7 +108,7 @@ export class SponsorshipsController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'List candidates sponsored under this sponsorship (Sponsor or DBI Admin)' })
-  @ApiForbiddenResponse({ description: 'Only the sponsor, sponsoring organization, or DBI Admin can view candidates' })
+  @ApiForbiddenResponse({ description: 'A verified sponsoring organization owner/admin or DBI Admin is required' })
   listCandidates(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.sponsorships.listCandidates(user.sub, id);
   }
@@ -170,9 +171,24 @@ export class AdminSponsorshipsController {
   @Header('Cache-Control', 'private, no-store')
   list(@Query() page: SponsorshipListQuery) { return this.sponsorships.listForAdmin(page.status, page.offset, page.limit); }
 
-  @Get(':id/invoice')
+  @Post()
   @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Record a sponsorship pledge on behalf of a sponsor' })
+  create(@Req() request: AdminRequest, @Body() body: CreateSponsorshipDto) {
+    return this.sponsorships.create({ adminId: request.admin.id }, body);
+  }
+
+  @Patch(':id/showcase')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Publish or unpublish a sponsorship in the public showcase' })
+  updateShowcase(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: UpdateSponsorshipShowcaseDto) {
+    return this.sponsorships.updateShowcase(request.admin.id, id, body.published);
+  }
+
+  @Get(':id/invoice')
   @ApiOkResponse({ schema: billingDocumentResponse })
+  @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Get a sponsorship invoice or confirmed receipt as a DBI admin' })
   invoice(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string) {
     return this.sponsorships.getInvoice({ adminId: request.admin.id }, id);

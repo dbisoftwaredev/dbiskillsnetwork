@@ -24,7 +24,7 @@ async function Roadmap({ me, token }: { me: Me; token: string }) {
   return (
     <>
       {problem ? <Alert tone="info">Your progress may be out of date. {problem}</Alert> : null}
-      <RoadmapPath role={me.onboarding.targetOccupation} programs={programs.data.programs} enrolledCohorts={enrolled.cohorts} enrolledPrograms={enrolled.programs}
+      <RoadmapPath role={me.onboarding.targetOccupation} programs={programs.data.programs} enrolledCohorts={enrolled.cohorts} enrolledPrograms={enrolled.programs} details={enrolled.details}
         verifiedCount={passport.ok ? claimCounts(claimsFromPassport(passport.data)).VERIFIED : 0} />
     </>
   );

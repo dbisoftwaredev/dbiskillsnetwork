@@ -45,8 +45,8 @@ test('admin completes MFA and requests password recovery', async ({ page }) => {
   await expect(page.getByRole('status')).toHaveText('If an eligible account exists, a reset link will be sent.');
 });
 
-test('super admin invites an operator and sends a public user reset', async ({ page }) => {
-  const user = { id: 'public-user', email: 'talent@example.test', accountType: 'TALENT' };
+test('super admin invites an operator and sends a public user reset', async ({ page, isMobile }) => {
+  const user = { id: 'public-user', email: 'talent@example.test', accountType: 'TALENT', createdAt: '2026-12-09T12:00:00Z', suspendedAt: null as string | null };
   await page.route('**/api/v1/admin/**', async (route) => {
     const url = new URL(route.request().url());
     const operation = url.pathname.split('/admin/')[1];
@@ -60,9 +60,18 @@ test('super admin invites an operator and sends a public user reset', async ({ p
       expect(input).toEqual({ firstName: 'New', lastName: 'Admin', email: 'admin@example.test', role: 'DBI_ADMIN' });
       return route.fulfill({ status: 201, json: { ...input, id: 'admin-invite', isActive: false } });
     }
-    if (operation === 'users') {
-      expect(url.searchParams.get('email')).toBe(user.email);
-      return route.fulfill({ json: [user] });
+    if (operation === 'users/directory') {
+      const q = url.searchParams.get('q');
+      if (q) expect(q).toBe(user.email);
+      return route.fulfill({ json: { items: q ? [user] : [], hasMore: false } });
+    }
+    if (operation === 'users/public-user') return route.fulfill({ json: user });
+    if (operation === 'users/public-user/status') {
+      expect(route.request().method()).toBe('PATCH');
+      const input = route.request().postDataJSON();
+      expect(input).toEqual({ suspended: !user.suspendedAt, reason: 'Support case' });
+      user.suspendedAt = input.suspended ? '2026-12-09T12:00:00Z' : null;
+      return route.fulfill({ json: { suspendedAt: user.suspendedAt } });
     }
     expect(operation).toBe('users/public-user/password-reset');
     return route.fulfill({ status: 202 });
@@ -76,11 +85,45 @@ test('super admin invites an operator and sends a public user reset', async ({ p
   await expect(page.getByText('Invitation sent.')).toBeVisible();
   const openNavigation = page.getByRole('button', { name: 'Open navigation' });
   if (await openNavigation.isVisible()) await openNavigation.click();
-  await page.getByRole('link', { name: 'User password resets' }).click();
-  await page.getByLabel('Account email').fill(user.email);
-  await page.getByRole('button', { name: 'Find account' }).click();
+  await page.getByRole('link', { name: 'Users', exact: true }).click();
+  await page.getByLabel('Name or email').fill(user.email);
+  await page.getByRole('button', { name: 'Apply filters' }).click();
+  await page.getByRole('link', { name: user.email }).click();
   await page.getByRole('button', { name: 'Send reset link' }).click();
-  await expect(page.getByText('Reset link sent to ' + user.email + '.')).toBeVisible();
+  await expect(page.getByText('Password reset requested for ' + user.email + '.')).toBeVisible();
+  for (const action of ['Suspend', 'Restore']) {
+    await page.getByRole('button', { name: action + ' account' }).click();
+    await page.getByLabel('Reason').fill('Support case');
+    await page.getByRole('button', { name: 'Confirm ' + action.toLowerCase() }).click();
+  }
+  await expect(page.getByText('Account restored.')).toBeVisible();
+});
+
+test('super admin reviews signup numbers for a selected period', async ({ page }) => {
+  await page.route('**/api/v1/admin/**', (route) => {
+    const url = new URL(route.request().url());
+    const endpoint = url.pathname.split('/admin/')[1];
+    if (endpoint === 'auth/refresh') return route.fulfill({ json: { accessToken } });
+    if (endpoint === 'auth/me') return route.fulfill({ json: operator });
+    if (endpoint === 'overview') return route.fulfill({ json: {} });
+    expect(endpoint).toBe('user-stats');
+    const from = url.searchParams.get('from') ?? '2026-11-10';
+    const through = url.searchParams.get('through') ?? '2026-12-09';
+    return route.fulfill({ json: {
+      total: 5, talent: 4, organizationRepresentatives: 1, verified: 4,
+      pendingVerification: 1, suspended: 1, registrations: 2, from, through,
+      daily: [{ date: through, count: 2 }],
+    } });
+  });
+
+  await page.goto('/platform-admin');
+  await expect(page.getByRole('heading', { name: 'User statistics' })).toBeVisible();
+  await page.getByLabel('Registration start date').fill('2026-12-01');
+  await page.getByLabel('Registration end date').fill('2026-12-03');
+  await page.getByRole('button', { name: 'Update registration period' }).click();
+  await expect(page.getByText('2 from 2026-12-01 through 2026-12-03 (Lagos time)')).toBeVisible();
+  await page.getByText('Daily registrations').click();
+  await expect(page.getByRole('rowheader', { name: '2026-12-03' })).toBeVisible();
 });
 
 test('admin redeems a reset link and returns to sign-in', async ({ page }) => {
@@ -106,6 +149,7 @@ test('super admin changes another admin role and active status', async ({ page }
     if (endpoint === 'auth/refresh') return route.fulfill({ json: { accessToken } });
     if (endpoint === 'overview') return route.fulfill({ json: {} });
     if (endpoint === 'auth/me') return route.fulfill({ json: operator });
+    if (endpoint === 'overview') return route.fulfill({ json: {} });
     if (endpoint === 'admins') return route.fulfill({ json: [account] });
     expect(endpoint).toBe('admins/admin-managed');
     expect(route.request().method()).toBe('PATCH');
@@ -136,6 +180,7 @@ test('admin reviews the selected organization submission', async ({ page }) => {
     if (endpoint === 'auth/refresh') return route.fulfill({ json: { accessToken } });
     if (endpoint === 'overview') return route.fulfill({ json: {} });
     if (endpoint === 'auth/me') return route.fulfill({ json: { ...operator, role: 'DBI_ADMIN' } });
+    if (endpoint === 'overview') return route.fulfill({ json: {} });
     if (endpoint === 'organizations/verifications') return route.fulfill({ json: decided ? [] : [submission] });
     expect(endpoint).toBe('organizations/organization-one/verification/decide');
     expect(route.request().method()).toBe('PATCH');
@@ -165,6 +210,7 @@ test('review queue moves between bounded result pages', async ({ page }) => {
     if (endpoint === 'auth/refresh') return route.fulfill({ json: { accessToken } });
     if (endpoint === 'overview') return route.fulfill({ json: {} });
     if (endpoint === 'auth/me') return route.fulfill({ json: operator });
+    if (endpoint === 'overview') return route.fulfill({ json: {} });
     expect(endpoint).toBe('organizations/verifications');
     const offset = Number(url.searchParams.get('offset'));
     expect(url.searchParams.get('limit')).toBe('26');
@@ -230,4 +276,80 @@ test('super admin can resend and delete expired invitations', async ({ page }) =
   await page.getByRole('button', { name: 'Delete invitation' }).click();
   await expect(page.getByText('Invitation deleted.')).toBeVisible();
   await expect(page.getByText(invitee.email)).toHaveCount(0);
+});
+
+test('admin reviews a course request, reserves a seat and exports accepted participants', async ({ page }) => {
+  let status = 'PENDING_APPROVAL';
+  await page.route('**/api/v1/admin/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.split('/admin/')[1];
+    if (path === 'auth/refresh') return route.fulfill({ json: { accessToken } });
+    expect(request.headers().authorization).toBe('Bearer ' + accessToken);
+    if (path === 'auth/me') return route.fulfill({ json: operator });
+    if (path === 'overview') return route.fulfill({ json: {} });
+    if (path === 'categories') return route.fulfill({ json: [] });
+    if (path === 'programs') return route.fulfill({ json: [{
+      id: 'p1', title: 'Fibre course', cohorts: [{ id: 'c1', title: 'Cohort one', startDate: '2027-01-01', status: 'UPCOMING' }],
+    }] });
+    if (path === 'programs/enrollment-requests') return route.fulfill({ json: [{
+      id: 'r1', status, cohort: 'Cohort one', email: 'trainee@example.test', capacity: 1,
+    }] });
+    if (path === 'programs/enrollment-requests/r1') {
+      expect(request.method()).toBe('PATCH');
+      expect(request.postDataJSON()).toEqual({ status: 'ENROLLED', attendanceInstructions: 'Arrive at 9am' });
+      status = 'ENROLLED';
+      return route.fulfill({ json: { status } });
+    }
+    if (path === 'programs/cohorts/c1/seats') return route.fulfill({ json: { capacity: 1, available: 0 } });
+    expect(path).toBe('programs/enrollment-requests/export/c1');
+    expect(new URL(request.url()).searchParams.get('approvedOnly')).toBe('true');
+    return route.fulfill({ headers: { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="participants.csv"' },
+      body: 'Name,Status\nTest trainee,ENROLLED' });
+  });
+  await page.goto('/platform-admin/programs');
+  await page.getByRole('button', { name: 'Review', exact: true }).click();
+  await page.getByLabel('Decision').selectOption('ENROLLED');
+  await page.getByLabel('Attendance instructions').fill('Arrive at 9am');
+  await page.getByRole('button', { name: 'Save decision' }).click();
+  await expect(page.getByText('Approved / Seat reserved')).toBeVisible();
+  await page.getByLabel('Filter enrollment requests by cohort').selectOption('c1');
+  await page.getByLabel('Export approved participants only').check();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export CSV' }).click();
+  expect((await download).suggestedFilename()).toBe('participants.csv');
+});
+
+test('admin confirms a sponsorship payment and sees the issued receipt', async ({ page }) => {
+  const id = '8a685ad9-998b-412f-89db-3b7a480e62cc';
+  const invoiceNumber = 'DBI-INV-2026-TEST';
+  const receiptNumber = 'DBI-RCT-2026-TEST';
+  let confirmed = false;
+  await page.route('**/api/v1/admin/**', async (route) => {
+    const operation = new URL(route.request().url()).pathname.split('/admin/')[1];
+    if (operation === 'auth/refresh') return route.fulfill({ json: { accessToken } });
+    if (operation === 'auth/me') return route.fulfill({ json: operator });
+    if (operation === 'overview') return route.fulfill({ json: {} });
+    if (operation === 'programs') return route.fulfill({ json: [] });
+    if (operation === 'sponsorships/' + id + '/candidates') return route.fulfill({ json: { candidates: [] } });
+    if (operation === 'sponsorships/' + id + '/confirm-payment') {
+      expect(route.request().method()).toBe('PATCH');
+      expect(route.request().postDataJSON()).toEqual({ paymentReference: 'BANK-REF-123' });
+      confirmed = true;
+      return route.fulfill({ json: { receiptNumber } });
+    }
+    expect(operation).toBe('sponsorships/' + id);
+    return route.fulfill({ json: {
+      id, sponsorName: 'Test Partner', amountNgn: 25000, status: confirmed ? 'ACTIVE' : 'PLEDGED',
+      isShowcase: false, sponsorVisibilityEnabled: true, invoiceNumber, receiptNumber: confirmed ? receiptNumber : null,
+      paymentReference: confirmed ? 'BANK-REF-123' : null, programs: [],
+      metrics: { enrolledCount: null, completedCount: null },
+    } });
+  });
+
+  await page.goto('/platform-admin/sponsorships/' + id);
+  await expect(page.getByText(invoiceNumber)).toBeVisible();
+  await page.getByLabel('Payment reference').fill('BANK-REF-123');
+  await page.getByRole('button', { name: 'Confirm payment', exact: true }).click();
+  await expect(page.getByText(receiptNumber)).toBeVisible();
+  await expect(page.getByText('BANK-REF-123')).toBeVisible();
 });

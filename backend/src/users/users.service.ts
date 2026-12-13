@@ -10,6 +10,7 @@ import {
   organizations,
   userProfiles,
   users,
+  workflowNotifications,
 } from '../schema';
 import { UpdateCommunicationPreferencesDto, UpdateMeDto } from './users.dto';
 import { canCompleteOnboarding, DEFAULT_COMMUNICATION_PREFERENCES } from './users.policy';
@@ -17,6 +18,14 @@ import { validateNigerianStateAndLga } from '../locations/data/nigeria-states-lg
 
 @Injectable()
 export class UsersService {
+  listNotifications(userId: string, offset: number, limit: number) {
+    return this.database.db.select({
+      id: workflowNotifications.id, resource: workflowNotifications.resource, resourceId: workflowNotifications.resourceId,
+      status: workflowNotifications.status, message: workflowNotifications.message, createdAt: workflowNotifications.createdAt,
+    }).from(workflowNotifications).where(eq(workflowNotifications.userId, userId))
+      .orderBy(desc(workflowNotifications.createdAt), workflowNotifications.id).limit(limit).offset(offset);
+  }
+
   constructor(private readonly database: DatabaseService, private readonly audit: AuditService) {}
 
   async getMe(userId: string) {

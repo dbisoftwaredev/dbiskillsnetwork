@@ -35,6 +35,10 @@ import {
   AddPassportSkillDto,
   DecideRplDto,
   SubmitCredentialDto,
+  PrivateProfileEntryDto,
+  RplQueueQuery,
+  UpdateCredentialEvidenceDto,
+  UpdateCredentialVisibilityDto,
   UpdatePassportVisibilityDto,
   UpdateTalentProfileDto,
 } from './passport.dto';
@@ -51,6 +55,28 @@ export class TalentProfileController {
   @ApiOperation({ summary: 'Get logged-in talent profile, handle, availability, and completion breakdown' })
   getMe(@CurrentUser() user: AuthenticatedUser) {
     return this.passport.getMyProfile(user.sub);
+  }
+
+  @Get('me/entries')
+  @Header('Cache-Control', 'private, no-store')
+  entries(@CurrentUser() user: AuthenticatedUser, @Query() page: AdminPageQuery) {
+    return this.passport.listPrivateEntries(user.sub, page.offset, page.limit);
+  }
+
+  @Post('me/entries')
+  addEntry(@CurrentUser() user: AuthenticatedUser, @Body() body: PrivateProfileEntryDto) {
+    return this.passport.savePrivateEntry(user.sub, body);
+  }
+
+  @Patch('me/entries/:id')
+  editEntry(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: PrivateProfileEntryDto) {
+    return this.passport.savePrivateEntry(user.sub, body, id);
+  }
+
+  @Delete('me/entries/:id')
+  deleteEntry(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.passport.deletePrivateEntry(user.sub, id);
   }
 
   @Patch('me')
@@ -117,6 +143,22 @@ export class PassportController {
     return this.passport.listMyCredentials(user.sub);
   }
 
+  @Patch('credentials/:id/visibility')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  setCredentialVisibility(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: UpdateCredentialVisibilityDto) {
+    return this.passport.updateCredentialVisibility(user.sub, id, body.publicVisible);
+  }
+
+  @Patch('credentials/:id/evidence')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  resubmitEvidence(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: UpdateCredentialEvidenceDto) {
+    return this.passport.resubmitEvidence(user.sub, id, body);
+  }
+
   @Delete('credentials/:id')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
@@ -156,8 +198,8 @@ export class AdminRplController {
   @Get('rpl-verifications')
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'List pending Recognition of Prior Learning (RPL) certification verification requests' })
-  listPending(@Query() page: AdminPageQuery) {
-    return this.passport.listPendingRplVerifications(page.offset, page.limit);
+  listPending(@Query() page: RplQueueQuery) {
+    return this.passport.listPendingRplVerifications(page.offset, page.limit, page.status);
   }
 
   @Get('rpl-verifications/:credentialId/evidence')

@@ -1,11 +1,12 @@
 import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { AuthenticatedUser } from '../auth/jwt-auth.guard';
+import { DatabaseService } from '../database';
+import { AuthenticatedUser, isCurrentPortalSession } from '../auth/jwt-auth.guard';
 import { readConfig } from '../config';
 
 @Injectable()
 export class OptionalJwtAuthGuard implements CanActivate {
-  constructor(private readonly jwt: JwtService) {}
+  constructor(private readonly jwt: JwtService, private readonly database: DatabaseService) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const secret = readConfig().accessTokenSecret;
@@ -18,7 +19,7 @@ export class OptionalJwtAuthGuard implements CanActivate {
 
     try {
       const payload = await this.jwt.verifyAsync<AuthenticatedUser>(match[1], { secret });
-      if (payload.sub && payload.email && ['TALENT', 'ORGANIZATION_REPRESENTATIVE'].includes(payload.accountType)) {
+      if (await isCurrentPortalSession(this.database, payload)) {
         request.user = payload;
       }
     } catch {

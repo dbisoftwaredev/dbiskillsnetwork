@@ -1,5 +1,5 @@
 import { api, type ApiResult } from '../../lib/api';
-import type { MyCourses, ProgramList } from '../../lib/programs';
+import type { EnrollmentDetails, MyCourses, ProgramList } from '../../lib/programs';
 import type { MyPassport, TaxonomySkill } from '../../lib/talent';
 
 // Server-side reads for the talent workspace, straight from the API with the session's bearer token.
@@ -10,9 +10,14 @@ export const getPassport = (token: string) => api<MyPassport>('/passport/me', { 
 export const getTaxonomy = (token: string) => api<{ version: string; skills: TaxonomySkill[] }>('/taxonomy/skills', { method: 'GET', token });
 
 /** Cohort and program ids the person is enrolled in. */
-export function enrolment(result: ApiResult<MyCourses>): { cohorts: string[]; programs: string[] } {
+export function enrolment(result: ApiResult<MyCourses>): { cohorts: string[]; programs: string[]; details: Record<string, EnrollmentDetails> } {
   const taken = result.ok ? result.data.coursesTaken : [];
-  return { cohorts: taken.map((t) => t.cohort.id), programs: taken.map((t) => t.program.id) };
+  const requests = result.ok ? result.data.enrollmentRequests ?? [] : [];
+  return {
+    cohorts: taken.map((t) => t.cohort.id),
+    programs: taken.map((t) => t.program.id),
+    details: Object.fromEntries([...requests.map((r) => [r.cohortId, r]), ...taken.map((t) => [t.cohort.id, t])]),
+  };
 }
 
 /** The first failure's message, for one alert at the top of a page. */

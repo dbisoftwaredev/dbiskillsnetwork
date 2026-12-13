@@ -17,8 +17,10 @@ export type Program = {
   categories: ProgramCategory[]; cohorts: Cohort[];
 };
 export type ProgramList = { total: number; programs: Program[] };
+export type EnrollmentDetails = { status: string; decisionReason?: string | null; attendanceInstructions?: string | null; externalLink?: string | null };
 export type MyCourses = {
-  coursesTaken: { enrollmentId: string; status: string; cohort: { id: string; title: string; status: CohortStatus }; program: { id: string; title: string } }[];
+  enrollmentRequests?: (EnrollmentDetails & { cohortId: string })[];
+  coursesTaken: (EnrollmentDetails & { enrollmentId: string; cohort: { id: string; title: string; status: CohortStatus }; program: { id: string; title: string } })[];
   upcomingCourses: Program[];
 };
 

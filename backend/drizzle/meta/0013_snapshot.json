@@ -1,5 +1,5 @@
 {
-  "id": "8e6cc148-ac29-43fd-bf54-bd3c71c993f6",
+  "id": "004bdbce-a2c6-43ce-83d3-9b64cfb64f09",
   "prevId": "72da88cd-8b18-4f6d-b038-0a3ac94de581",
   "version": "7",
   "dialect": "postgresql",
@@ -609,6 +609,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
+        },
+        "public_visible": {
+          "name": "public_visible",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "rpl_status": {
           "name": "rpl_status",
@@ -1319,6 +1326,19 @@
           "primaryKey": false,
           "notNull": false
         },
+        "eligibility": {
+          "name": "eligibility",
+          "type": "varchar(1000)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "allow_reapplication": {
+          "name": "allow_reapplication",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "remote": {
           "name": "remote",
           "type": "boolean",
@@ -1450,6 +1470,31 @@
           "primaryKey": false,
           "notNull": true
         },
+        "attempt": {
+          "name": "attempt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "response": {
+          "name": "response",
+          "type": "varchar(1000)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "applicant_reply": {
+          "name": "applicant_reply",
+          "type": "varchar(1000)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "internal_notes": {
+          "name": "internal_notes",
+          "type": "varchar(1000)",
+          "primaryKey": false,
+          "notNull": false
+        },
         "disclosure_consent": {
           "name": "disclosure_consent",
           "type": "boolean",
@@ -1479,8 +1524,8 @@
         }
       },
       "indexes": {
-        "opportunity_applications_unique": {
-          "name": "opportunity_applications_unique",
+        "opportunity_applications_attempt_unique": {
+          "name": "opportunity_applications_attempt_unique",
           "columns": [
             {
               "expression": "opportunity_id",
@@ -1490,6 +1535,12 @@
             },
             {
               "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "attempt",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -2914,6 +2965,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "enrollment_opens_at": {
+          "name": "enrollment_opens_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "enrollment_closes_at": {
+          "name": "enrollment_closes_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "eligibility": {
+          "name": "eligibility",
+          "type": "varchar(1000)",
+          "primaryKey": false,
+          "notNull": false
+        },
         "capacity": {
           "name": "capacity",
           "type": "smallint",
@@ -3018,6 +3087,24 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'ENROLLED'"
+        },
+        "decision_reason": {
+          "name": "decision_reason",
+          "type": "varchar(1000)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attendance_instructions": {
+          "name": "attendance_instructions",
+          "type": "varchar(1000)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "external_link": {
+          "name": "external_link",
+          "type": "varchar(500)",
+          "primaryKey": false,
+          "notNull": false
         },
         "age_band": {
           "name": "age_band",
@@ -3798,18 +3885,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "invoice_number": {
-          "name": "invoice_number",
-          "type": "varchar(50)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "receipt_number": {
-          "name": "receipt_number",
-          "type": "varchar(50)",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -3831,36 +3906,6 @@
           "columns": [
             {
               "expression": "slug",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "sponsorships_invoice_number_unique": {
-          "name": "sponsorships_invoice_number_unique",
-          "columns": [
-            {
-              "expression": "invoice_number",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "sponsorships_receipt_number_unique": {
-          "name": "sponsorships_receipt_number_unique",
-          "columns": [
-            {
-              "expression": "receipt_number",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -3953,6 +3998,99 @@
             "id"
           ],
           "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.talent_profile_entries": {
+      "name": "talent_profile_entries",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "varchar(24)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "varchar(160)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "organization": {
+          "name": "organization",
+          "type": "varchar(160)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "description": {
+          "name": "description",
+          "type": "varchar(1000)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "talent_profile_entries_user_idx": {
+          "name": "talent_profile_entries_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "talent_profile_entries_user_id_users_id_fk": {
+          "name": "talent_profile_entries_user_id_users_id_fk",
+          "tableFrom": "talent_profile_entries",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -4395,6 +4533,99 @@
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
+    },
+    "public.workflow_notifications": {
+      "name": "workflow_notifications",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "resource": {
+          "name": "resource",
+          "type": "varchar(32)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "resource_id": {
+          "name": "resource_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "varchar(32)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message": {
+          "name": "message",
+          "type": "varchar(1000)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "workflow_notifications_user_idx": {
+          "name": "workflow_notifications_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "workflow_notifications_user_id_users_id_fk": {
+          "name": "workflow_notifications_user_id_users_id_fk",
+          "tableFrom": "workflow_notifications",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
     }
   },
   "enums": {
@@ -4447,7 +4678,13 @@
       "values": [
         "ENROLLED",
         "IN_PROGRESS",
-        "COMPLETED"
+        "COMPLETED",
+        "PENDING_APPROVAL",
+        "UNDER_REVIEW",
+        "WAITLISTED",
+        "REJECTED",
+        "WITHDRAWN",
+        "CANCELLED"
       ]
     },
     "public.notification_frequency": {
@@ -4532,7 +4769,9 @@
       "values": [
         "PENDING",
         "APPROVED",
-        "REJECTED"
+        "REJECTED",
+        "EVIDENCE_REQUIRED",
+        "REVOKED"
       ]
     },
     "public.skill_confidence": {

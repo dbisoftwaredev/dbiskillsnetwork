@@ -36,6 +36,8 @@ const ACCOUNT_SETUP_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 const GOOGLE_CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const MFAChallengeMessage = 'Verification code is invalid, expired, or has already been used';
 
+type AuthTransaction = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
+
 type AccountType = 'TALENT' | 'ORGANIZATION_REPRESENTATIVE';
 
 @Injectable()
@@ -91,18 +93,23 @@ export class AuthService {
   async verifyEmail(token: string): Promise<{ verified: true; setupToken: string }> {
     const tokenHash = this.hashToken(token);
     const now = new Date();
-    const userId = await this.database.db.transaction(async (tx) => {
+    const account = await this.database.db.transaction(async (tx) => {
       const [record] = await tx.select({ id: emailVerificationTokens.id, userId: emailVerificationTokens.userId })
         .from(emailVerificationTokens)
         .where(and(eq(emailVerificationTokens.tokenHash, tokenHash), gt(emailVerificationTokens.expiresAt, now)))
         .limit(1);
       if (!record) throw new UnauthorizedException('Verification link is invalid or expired');
 
-      await tx.update(users).set({ emailVerifiedAt: now, updatedAt: now }).where(eq(users.id, record.userId));
-      await tx.delete(emailVerificationTokens).where(eq(emailVerificationTokens.id, record.id));
-      return record.userId;
+      const [verified] = await tx.update(users).set({ emailVerifiedAt: now, updatedAt: now })
+        .where(and(eq(users.id, record.userId), isNull(users.suspendedAt)))
+        .returning({ id: users.id, sessionVersion: users.sessionVersion });
+      if (!verified) throw new UnauthorizedException('Account is unavailable');
+      const [consumed] = await tx.delete(emailVerificationTokens)
+        .where(eq(emailVerificationTokens.id, record.id)).returning({ id: emailVerificationTokens.id });
+      if (!consumed) throw new UnauthorizedException('Verification link is invalid or expired');
+      return verified;
     });
-    const setupToken = await this.createAccountSetupToken(userId);
+    const setupToken = await this.createAccountSetupToken(account.id, account.sessionVersion);
     return { verified: true, setupToken };
   }
 
@@ -126,18 +133,20 @@ export class AuthService {
       }).where(and(
         eq(users.id, setup.userId),
         isNull(users.accountTypeSelectedAt),
+        isNull(users.suspendedAt),
         isNotNull(users.emailVerifiedAt),
-      )).returning({ id: users.id, email: users.email });
+      )).returning({ id: users.id, email: users.email, sessionVersion: users.sessionVersion });
       if (!user) return undefined;
 
       const [consumed] = await tx.update(accountSetupTokens)
         .set({ consumedAt: now })
         .where(and(eq(accountSetupTokens.id, setup.id), isNull(accountSetupTokens.consumedAt)))
         .returning({ id: accountSetupTokens.id });
-      return consumed ? user : undefined;
+      if (!consumed) throw new UnauthorizedException('Account setup link is invalid, expired, or already used');
+      return user;
     });
     if (!account) throw new UnauthorizedException('Account setup link is invalid, expired, or already used');
-    return this.issueSession(account.id, account.email, input.accountType);
+    return this.issueSession(account.id, account.email, input.accountType, account.sessionVersion);
   }
 
   async createGoogleChallenge(): Promise<{ challengeToken: string; expiresIn: number }> {
@@ -180,9 +189,11 @@ export class AuthService {
           accountType: users.accountType,
           accountTypeSelectedAt: users.accountTypeSelectedAt,
           emailVerifiedAt: users.emailVerifiedAt,
+          suspendedAt: users.suspendedAt,
+          sessionVersion: users.sessionVersion,
           mfaEnabled: users.mfaEnabled,
         }).from(users).where(eq(users.id, linkedIdentity.userId)).limit(1);
-        if (!linkedUser) throw new UnauthorizedException('Google account is unavailable');
+        if (!linkedUser || linkedUser.suspendedAt) throw new UnauthorizedException('Google account is unavailable');
         if (input.mode === 'SIGN_UP') throw new ConflictException('This Google account is already registered. Sign in instead.');
         return linkedUser;
       }
@@ -193,9 +204,12 @@ export class AuthService {
         accountType: users.accountType,
         accountTypeSelectedAt: users.accountTypeSelectedAt,
         emailVerifiedAt: users.emailVerifiedAt,
+        suspendedAt: users.suspendedAt,
+        sessionVersion: users.sessionVersion,
         mfaEnabled: users.mfaEnabled,
       }).from(users).where(eq(users.email, identity.email)).limit(1);
 
+      if (existing?.suspendedAt) throw new UnauthorizedException('Account is unavailable');
       if (input.mode === 'SIGN_UP' && existing) {
         throw new ConflictException('An account already uses this email. Sign in instead.');
       }
@@ -218,6 +232,8 @@ export class AuthService {
           accountType: users.accountType,
           accountTypeSelectedAt: users.accountTypeSelectedAt,
           emailVerifiedAt: users.emailVerifiedAt,
+          suspendedAt: users.suspendedAt,
+          sessionVersion: users.sessionVersion,
           mfaEnabled: users.mfaEnabled,
         });
         if (!created) throw new ServiceUnavailableException('Unable to create the account');
@@ -238,13 +254,13 @@ export class AuthService {
     });
 
     if (!user.accountTypeSelectedAt) {
-      return { accountSetupRequired: true as const, setupToken: await this.createAccountSetupToken(user.id) };
+      return { accountSetupRequired: true as const, setupToken: await this.createAccountSetupToken(user.id, user.sessionVersion) };
     }
     if (user.mfaEnabled) {
-      const challengeToken = await this.createEmailOtpChallenge(user.id, user.email, 'MFA_SIGN_IN');
+      const challengeToken = await this.createEmailOtpChallenge(user.id, user.email, 'MFA_SIGN_IN', user.sessionVersion);
       return { mfaRequired: true as const, challengeToken, expiresIn: EMAIL_OTP_TTL_MS / 1000, email: user.email };
     }
-    return this.issueSession(user.id, user.email, user.accountType);
+    return this.issueSession(user.id, user.email, user.accountType, user.sessionVersion);
   }
 
   async forgotPassword(emailInput: string): Promise<{ message: string }> {
@@ -312,21 +328,24 @@ export class AuthService {
       accountType: users.accountType,
       accountTypeSelectedAt: users.accountTypeSelectedAt,
       emailVerifiedAt: users.emailVerifiedAt,
+      suspendedAt: users.suspendedAt,
+      sessionVersion: users.sessionVersion,
       mfaEnabled: users.mfaEnabled,
     }).from(users).where(eq(users.email, email)).limit(1);
 
     if (!user || !(await argon2.verify(user.passwordHash, password))) {
       throw new UnauthorizedException('Email or password is incorrect');
     }
+    if (user.suspendedAt) throw new UnauthorizedException('Account is unavailable');
     if (!user.emailVerifiedAt) throw new UnauthorizedException('Verify your email address before signing in');
     if (user.mfaEnabled) {
-      const challengeToken = await this.createEmailOtpChallenge(user.id, user.email, 'MFA_SIGN_IN');
+      const challengeToken = await this.createEmailOtpChallenge(user.id, user.email, 'MFA_SIGN_IN', user.sessionVersion);
       return { mfaRequired: true as const, challengeToken, expiresIn: EMAIL_OTP_TTL_MS / 1000 };
     }
     if (!user.accountTypeSelectedAt) {
-      return { accountSetupRequired: true as const, setupToken: await this.createAccountSetupToken(user.id) };
+      return { accountSetupRequired: true as const, setupToken: await this.createAccountSetupToken(user.id, user.sessionVersion) };
     }
-    return this.issueSession(user.id, user.email, user.accountType);
+    return this.issueSession(user.id, user.email, user.accountType, user.sessionVersion);
   }
 
   async startMfaSetup(userId: string): Promise<{ mfaRequired: true; challengeToken: string; expiresIn: number }> {
@@ -334,18 +353,21 @@ export class AuthService {
       id: users.id,
       email: users.email,
       emailVerifiedAt: users.emailVerifiedAt,
+      suspendedAt: users.suspendedAt,
+      sessionVersion: users.sessionVersion,
       mfaEnabled: users.mfaEnabled,
     }).from(users).where(eq(users.id, userId)).limit(1);
-    if (!user?.emailVerifiedAt) throw new UnauthorizedException('Account is unavailable');
+    if (!user?.emailVerifiedAt || user.suspendedAt) throw new UnauthorizedException('Account is unavailable');
     if (user.mfaEnabled) throw new ConflictException('Email OTP MFA is already enabled');
 
-    const challengeToken = await this.createEmailOtpChallenge(user.id, user.email, 'MFA_ENROLLMENT');
+    const challengeToken = await this.createEmailOtpChallenge(user.id, user.email, 'MFA_ENROLLMENT', user.sessionVersion);
     return { mfaRequired: true, challengeToken, expiresIn: EMAIL_OTP_TTL_MS / 1000 };
   }
 
   async verifyMfaSetup(userId: string, challengeToken: string, code: string): Promise<{ mfaEnabled: true }> {
-    await this.consumeEmailOtpChallenge(challengeToken, code, 'MFA_ENROLLMENT', userId);
+    const session = await this.consumeEmailOtpChallenge(challengeToken, code, 'MFA_ENROLLMENT', userId);
     const updated = await this.database.db.transaction(async (tx) => {
+      await this.lockAvailableAccount(tx, userId, session.sessionVersion);
       const [account] = await tx.update(users)
         .set({ mfaEnabled: true, updatedAt: new Date() })
         .where(and(eq(users.id, userId), eq(users.mfaEnabled, false)))
@@ -362,20 +384,23 @@ export class AuthService {
   }
 
   async verifyMfaSignIn(challengeToken: string, code: string) {
-    const userId = await this.consumeEmailOtpChallenge(challengeToken, code, 'MFA_SIGN_IN');
+    const session = await this.consumeEmailOtpChallenge(challengeToken, code, 'MFA_SIGN_IN');
+    const userId = session.id;
     const [user] = await this.database.db.select({
       id: users.id,
       email: users.email,
       accountType: users.accountType,
       accountTypeSelectedAt: users.accountTypeSelectedAt,
       emailVerifiedAt: users.emailVerifiedAt,
+      suspendedAt: users.suspendedAt,
+      sessionVersion: users.sessionVersion,
       mfaEnabled: users.mfaEnabled,
     }).from(users).where(eq(users.id, userId)).limit(1);
-    if (!user?.emailVerifiedAt || !user.mfaEnabled) throw new UnauthorizedException('Account is unavailable');
+    if (!user?.emailVerifiedAt || user.suspendedAt || !user.mfaEnabled || user.sessionVersion !== session.sessionVersion) throw new UnauthorizedException('Account is unavailable');
     if (!user.accountTypeSelectedAt) {
-      return { accountSetupRequired: true as const, setupToken: await this.createAccountSetupToken(user.id) };
+      return { accountSetupRequired: true as const, setupToken: await this.createAccountSetupToken(user.id, user.sessionVersion) };
     }
-    return this.issueSession(user.id, user.email, user.accountType);
+    return this.issueSession(user.id, user.email, user.accountType, user.sessionVersion);
   }
 
   async refresh(rawToken: string) {
@@ -393,6 +418,7 @@ export class AuthService {
         throw new UnauthorizedException('Refresh token is invalid or expired');
       }
 
+      const account = await this.lockAvailableAccount(tx, existing.userId);
       const [revoked] = await tx.update(refreshTokens)
         .set({ revokedAt: now })
         .where(and(
@@ -402,14 +428,6 @@ export class AuthService {
         ))
         .returning({ userId: refreshTokens.userId });
       if (!revoked) throw new UnauthorizedException('Refresh token has already been used');
-
-      const [account] = await tx.select({
-        id: users.id,
-        email: users.email,
-        accountType: users.accountType,
-        emailVerifiedAt: users.emailVerifiedAt,
-      }).from(users).where(eq(users.id, revoked.userId)).limit(1);
-      if (!account?.emailVerifiedAt) throw new UnauthorizedException('Account is unavailable');
 
       await tx.insert(refreshTokens).values({
         userId: account.id,
@@ -434,17 +452,32 @@ export class AuthService {
     return { signedOut: true };
   }
 
-  private async issueSession(userId: string, email: string, accountType: AccountType) {
-    const accessTokenSecret = this.getAccessTokenSecret();
-    const accessToken = await this.jwt.signAsync(
-      { sub: userId, email, accountType },
-      { secret: accessTokenSecret, expiresIn: ACCESS_TOKEN_TTL },
-    );
+  private async lockAvailableAccount(tx: AuthTransaction, userId: string, version?: number) {
+    const [account] = await tx.select({
+      id: users.id,
+      email: users.email,
+      accountType: users.accountType,
+      emailVerifiedAt: users.emailVerifiedAt,
+      suspendedAt: users.suspendedAt,
+      sessionVersion: users.sessionVersion,
+    }).from(users).where(eq(users.id, userId)).for('update');
+    if (!account?.emailVerifiedAt || account.suspendedAt ||
+        (version !== undefined && account.sessionVersion !== version)) {
+      throw new UnauthorizedException('Account is unavailable');
+    }
+    return account;
+  }
+
+  private async issueSession(userId: string, email: string, accountType: AccountType, sessionVersion: number) {
+    const accessToken = await this.createAccessToken({ id: userId, email, accountType, sessionVersion });
     const rawRefreshToken = randomBytes(32).toString('base64url');
-    await this.database.db.insert(refreshTokens).values({
-      userId,
-      tokenHash: this.hashToken(rawRefreshToken),
-      expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_MS),
+    await this.database.db.transaction(async (tx) => {
+      await this.lockAvailableAccount(tx, userId, sessionVersion);
+      await tx.insert(refreshTokens).values({
+        userId,
+        tokenHash: this.hashToken(rawRefreshToken),
+        expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_MS),
+      });
     });
     return {
       accessToken,
@@ -454,9 +487,9 @@ export class AuthService {
     };
   }
 
-  private async createAccessToken(user: { id: string; email: string; accountType: 'TALENT' | 'ORGANIZATION_REPRESENTATIVE' }) {
+  private async createAccessToken(user: { id: string; email: string; accountType: AccountType; sessionVersion: number }) {
     return this.jwt.signAsync(
-      { sub: user.id, email: user.email, accountType: user.accountType },
+      { sub: user.id, email: user.email, accountType: user.accountType, sessionVersion: user.sessionVersion },
       { secret: this.getAccessTokenSecret(), expiresIn: ACCESS_TOKEN_TTL },
     );
   }
@@ -473,9 +506,10 @@ export class AuthService {
     return clientId;
   }
 
-  private async createAccountSetupToken(userId: string): Promise<string> {
+  private async createAccountSetupToken(userId: string, sessionVersion: number): Promise<string> {
     const token = randomBytes(32).toString('base64url');
     await this.database.db.transaction(async (tx) => {
+      await this.lockAvailableAccount(tx, userId, sessionVersion);
       await tx.delete(accountSetupTokens).where(lt(accountSetupTokens.expiresAt, new Date()));
       await tx.delete(accountSetupTokens).where(and(
         eq(accountSetupTokens.userId, userId),
@@ -494,6 +528,7 @@ export class AuthService {
     userId: string,
     email: string,
     purpose: 'MFA_ENROLLMENT' | 'MFA_SIGN_IN',
+    sessionVersion: number,
   ): Promise<string> {
     const rawChallengeToken = randomBytes(32).toString('base64url');
     const challengeHash = this.hashToken(rawChallengeToken);
@@ -504,6 +539,7 @@ export class AuthService {
     const now = new Date();
 
     await this.database.db.transaction(async (tx) => {
+      await this.lockAvailableAccount(tx, userId, sessionVersion);
       await tx.delete(emailOtpChallenges).where(and(
         eq(emailOtpChallenges.userId, userId),
         eq(emailOtpChallenges.purpose, purpose),
@@ -532,7 +568,7 @@ export class AuthService {
     code: string,
     purpose: 'MFA_ENROLLMENT' | 'MFA_SIGN_IN',
     requiredUserId?: string,
-  ): Promise<string> {
+  ) {
     const challengeHash = this.hashToken(rawChallengeToken);
     const codeHash = createHmac('sha256', this.getAccessTokenSecret())
       .update(`dbi-email-otp:v1:${challengeHash}:${code}`)
@@ -555,6 +591,7 @@ export class AuthService {
       }).from(emailOtpChallenges).where(and(...conditions)).limit(1);
 
       if (!challenge || challenge.expiresAt <= now) return undefined;
+      const account = await this.lockAvailableAccount(tx, challenge.userId);
       if (challenge.attemptCount >= EMAIL_OTP_MAX_ATTEMPTS) {
         await tx.update(emailOtpChallenges)
           .set({ consumedAt: now })
@@ -584,7 +621,7 @@ export class AuthService {
           gt(emailOtpChallenges.expiresAt, now),
         ))
         .returning({ userId: emailOtpChallenges.userId });
-      return consumed?.userId;
+      return consumed ? account : undefined;
     });
 
     if (!outcome) throw new UnauthorizedException(MFAChallengeMessage);

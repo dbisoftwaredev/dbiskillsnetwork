@@ -9,6 +9,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   MaxLength,
   Min,
   MinLength,
@@ -18,7 +19,7 @@ export class CreateSponsorshipDto {
   @ApiProperty({ example: 'Legacy of Traditions' })
   @IsString()
   @MinLength(2)
-  @MaxLength(200)
+  @MaxLength(160)
   sponsorName!: string;
 
   @ApiProperty({ enum: ['ORGANIZATION', 'INDIVIDUAL'], default: 'ORGANIZATION' })
@@ -33,6 +34,7 @@ export class CreateSponsorshipDto {
   @ApiProperty({ example: 15000000, description: 'Pledged sponsorship amount in Nigerian Naira (NGN)' })
   @IsInt()
   @Min(1000)
+  @Max(2147483647)
   amountNgn!: number;
 
   @ApiProperty({ type: [String], description: 'One or more program UUIDs to sponsor' })
@@ -62,12 +64,13 @@ export class CreateSponsorshipDto {
   @ApiProperty({ example: 200, minimum: 1 })
   @IsInt()
   @Min(1)
+  @Max(2147483647)
   targetBeneficiaries!: number;
 
   @ApiPropertyOptional({ example: '18-34' })
   @IsOptional()
   @IsString()
-  @MaxLength(60)
+  @MaxLength(40)
   ageRangeLabel?: string;
 
   @ApiPropertyOptional({
@@ -137,4 +140,10 @@ export class UpdateSponsorVisibilityDto {
   @ApiProperty({ description: 'Toggle whether sponsored candidates can see the sponsor name' })
   @IsBoolean()
   sponsorVisibilityEnabled!: boolean;
+}
+
+export class UpdateSponsorshipShowcaseDto {
+  @ApiProperty({ description: 'Publish or unpublish an active sponsorship in the public showcase' })
+  @IsBoolean()
+  published!: boolean;
 }
