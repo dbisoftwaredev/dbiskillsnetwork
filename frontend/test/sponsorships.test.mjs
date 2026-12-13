@@ -6,6 +6,7 @@ const require = createRequire(import.meta.url);
 require('ts-node').register({ skipProject: true, transpileOnly: true, compilerOptions: { module: 'commonjs', moduleResolution: 'node' } });
 
 const { formatNgn, asSponsorshipList, filterSponsorships, SPONSORSHIP_STATUS_LABELS } = require('../lib/sponsorships.ts');
+const { asOpportunityList, canApply, canWithdraw } = require('../lib/opportunities.ts');
 const { withOrg } = require('../lib/partner.ts');
 const { canPledgeForOrganization } = require('../lib/rules.ts');
 
@@ -35,6 +36,15 @@ test('sponsorship list filters default to the selected organization', () => {
   assert.deepEqual(filterSponsorships(items, undefined, 'org-north').map((item) => item.id), ['n']);
   assert.deepEqual(filterSponsorships(items, 'all', 'org-north').map((item) => item.id), ['p', 'n', 's']);
   assert.deepEqual(filterSponsorships(items, 'personal').map((item) => item.id), ['p']);
+});
+
+test('opportunity lists unwrap items and gate apply or withdraw', () => {
+  assert.equal(asOpportunityList({ items: [{ id: '1' }] }).length, 1);
+  assert.equal(canApply({ allowReapplication: false }, undefined), true);
+  assert.equal(canApply({ allowReapplication: false }, { status: 'SUBMITTED' }), false);
+  assert.equal(canApply({ allowReapplication: true }, { status: 'WITHDRAWN' }), true);
+  assert.equal(canWithdraw('SUBMITTED'), true);
+  assert.equal(canWithdraw('ACCEPTED'), false);
 });
 
 test('only owners and admins may pledge for an organization', () => {

@@ -29,6 +29,7 @@ type DemoAccount = {
   onboarding: { primaryGoal: string | null; persona: string | null; targetOccupation: string | null; step: string; completedAt: string | null };
   passport: { handle: string; visibility: Visibility; skills: PassportSkillView[]; credentials: CredentialItem[] };
   enrolled: string[];
+  applications: { id: string; opportunityId: string; status: string; attempt: number; response: string | null; applicantReply: string | null; appliedAt: string }[];
 };
 
 const PERSONAL = ['firstName', 'otherNames', 'surname', 'dateOfBirth', 'gender', 'maritalStatus', 'stateOfOrigin', 'lgaOfOrigin', 'stateOfResidence'] as const;
@@ -52,7 +53,7 @@ export function demoTokens(email: string, accountType?: AccountType) {
       profile: { displayName: null, location: null },
       onboarding: { primaryGoal: null, persona: null, targetOccupation: null, step: 'GOAL', completedAt: null },
       passport: { handle: `${email.split('@')[0].toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 24)}-${Math.random().toString(36).slice(2, 6)}`, visibility: 'PUBLIC', skills: [], credentials: [] },
-      enrolled: [],
+      enrolled: [], applications: [],
     });
   }
   const account = store.accounts.get(email)!;
@@ -73,7 +74,7 @@ const ok = (data: unknown = {}, status = 200): Result => ({ ok: true, status, da
 const fail = (status: number, message: string): Result => ({ ok: false, status, message });
 
 function me(account: DemoAccount) {
-  const { passport: _passport, enrolled: _enrolled, ...rest } = account;
+  const { passport: _passport, enrolled: _enrolled, applications: _applications, ...rest } = account;
   const memberships = [...store.orgs.values()].flatMap((org) => org.members.filter((m) => m.userId === account.id)
     .map((m) => ({ organizationId: org.id, name: org.name, verificationStatus: org.verificationStatus, role: m.role })));
   const complete = Boolean((account.profile.displayName || account.profile.firstName) && account.onboarding.primaryGoal && account.onboarding.targetOccupation);
@@ -111,6 +112,15 @@ export function demoResponse(path: string, method: string, body: unknown, token:
       skills: owner.passport.skills.map(({ id: _id, selfRating: _s, evidenceNote: _e, ...rest }) => rest) });
   }
   if (path === '/programs' && method === 'GET') return ok({ total: PROGRAMS.length, programs: PROGRAMS });
+  if (path === '/opportunities' && method === 'GET') {
+    return ok({ total: 1, items: [{
+      id: '55555555-5555-4555-8555-555555555551', title: 'Junior Fibre Technician',
+      description: 'Field splicing and OTDR support in Lagos.', type: 'JOB', state: 'Lagos', lga: 'Ikeja', remote: false,
+      eligibility: 'Fibre course or equivalent.', allowReapplication: false,
+      organization: { id: 'org-demo', name: 'Demo Fibre', verificationStatus: 'VERIFIED' },
+      categories: [{ id: 'cat-fibre', slug: 'fibre-optics-transmission', name: 'Fibre Optics & Transmission', sector: 'TELECOMMS' }],
+    }] });
+  }
   if (path.startsWith('/taxonomy/skills')) return ok({ version: 'v1', skills: TAXONOMY });
 
   if (path === '/locations/states' && method === 'GET') {
@@ -182,9 +192,16 @@ export function demoResponse(path: string, method: string, body: unknown, token:
     if (!/^[a-f0-9]{64}$/.test(String(input.documentSha256))) return fail(400, 'documentSha256 must match /^[a-f0-9]{64}$/ regular expression');
     const item: CredentialItem = { id: `30000000-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, '0')}`, title: String(input.title ?? '').trim(),
       qualificationCode: (input.qualificationCode as string) || null, issuer: String(input.issuer ?? '').trim(), documentName: String(input.documentName ?? ''),
-      issueDate: (input.issueDate as string) || null, expiryDate: null, mappedSkillIds: ids, rplStatus: 'PENDING', decisionReason: null, createdAt: now };
+      issueDate: (input.issueDate as string) || null, expiryDate: null, mappedSkillIds: ids, rplStatus: 'PENDING', decisionReason: null, createdAt: now, publicVisible: false };
     account.passport.credentials.unshift(item);
     return ok(item, 201);
+  }
+  const credentialVis = path.match(/^\/passport\/credentials\/([^/]+)\/visibility$/);
+  if (credentialVis && method === 'PATCH') {
+    const item = account.passport.credentials.find((c) => c.id === decodeURIComponent(credentialVis[1]));
+    if (!item || (input.publicVisible && item.rplStatus !== 'APPROVED')) return fail(404, 'Eligible credential not found');
+    item.publicVisible = Boolean(input.publicVisible);
+    return ok({ id: item.id, publicVisible: item.publicVisible });
   }
   const credentialMatch = path.match(/^\/passport\/credentials\/([^/]+)$/);
   if (credentialMatch && method === 'DELETE') {
@@ -200,10 +217,9 @@ export function demoResponse(path: string, method: string, body: unknown, token:
   if (path === '/talent/courses/me' && method === 'GET') {
     const cohorts = PROGRAMS.flatMap((p) => p.cohorts.map((c) => ({ program: p, cohort: c })));
     return ok({
-      coursesTaken: cohorts.filter(({ cohort }) => account.enrolled.includes(cohort.id)).map(({ program, cohort }) => ({
-        enrollmentId: `enr-${cohort.id}`, status: 'ENROLLED', enrolledAt: now, completedAt: null,
-        cohort: { id: cohort.id, title: cohort.title, status: cohort.status, startDate: cohort.startDate, endDate: cohort.endDate, state: cohort.state, lga: cohort.lga, venue: cohort.venue },
-        program: { id: program.id, title: program.title }, sponsor: null,
+      coursesTaken: [],
+      enrollmentRequests: cohorts.filter(({ cohort }) => account.enrolled.includes(cohort.id)).map(({ program, cohort }) => ({
+        id: `enr-${cohort.id}`, status: 'PENDING_APPROVAL', cohortId: cohort.id, cohortTitle: cohort.title, programTitle: program.title,
       })),
       upcomingCourses: PROGRAMS.filter((p) => p.cohorts.some((c) => c.status === 'UPCOMING')),
     });
@@ -213,7 +229,41 @@ export function demoResponse(path: string, method: string, body: unknown, token:
     const id = decodeURIComponent(enrolMatch[1]);
     if (!PROGRAMS.some((p) => p.cohorts.some((c) => c.id === id))) return fail(404, 'Cohort not found');
     if (!account.enrolled.includes(id)) account.enrolled.push(id);
-    return ok({ id: `enr-${id}`, cohortId: id, userId: account.id, status: 'ENROLLED' });
+    return ok({ id: `enr-${id}`, cohortId: id, userId: account.id, status: 'PENDING_APPROVAL' });
+  }
+  const withdrawMatch = path.match(/^\/talent\/courses\/enrollment-requests\/([^/]+)\/withdraw$/);
+  if (withdrawMatch && method === 'PATCH') {
+    const enrollmentId = decodeURIComponent(withdrawMatch[1]);
+    const cohortId = enrollmentId.replace(/^enr-/, '');
+    account.enrolled = account.enrolled.filter((item) => item !== cohortId);
+    return ok({ id: enrollmentId, status: 'WITHDRAWN' });
+  }
+  if (path === '/users/me/notifications' && method === 'GET') return ok([]);
+  account.applications ??= [];
+  if (path === '/opportunities/applications/me' && method === 'GET') return ok(account.applications);
+  const applyMatch = path.match(/^\/opportunities\/([^/]+)\/apply$/);
+  if (applyMatch && method === 'POST') {
+    if (input.disclosureConsent !== true) return fail(400, 'Explicit disclosureConsent is required before applying');
+    const opportunityId = decodeURIComponent(applyMatch[1]);
+    const application = {
+      id: `40000000-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, '0')}`,
+      opportunityId, status: 'SUBMITTED', attempt: 1, response: null, applicantReply: null, appliedAt: now,
+    };
+    account.applications.unshift(application);
+    return ok({ application, feeChargedNgn: 0 });
+  }
+  const applicationAction = path.match(/^\/opportunities\/applications\/me\/([^/]+)\/(withdraw|reply)$/);
+  if (applicationAction && method === 'PATCH') {
+    const application = account.applications.find((item) => item.id === decodeURIComponent(applicationAction[1]));
+    if (!application) return fail(404, 'Application not found');
+    if (applicationAction[2] === 'withdraw') {
+      application.status = 'WITHDRAWN';
+      return ok({ id: application.id, status: 'WITHDRAWN' });
+    }
+    if (application.status !== 'ADDITIONAL_INFORMATION_REQUIRED') return fail(409, 'This application cannot be updated');
+    application.status = 'UNDER_REVIEW';
+    application.applicantReply = String(input.reply ?? '').trim();
+    return ok({ id: application.id, status: 'UNDER_REVIEW' });
   }
 
   const mine = () => [...store.orgs.values()].filter((org) => org.members.some((m) => m.userId === account.id));

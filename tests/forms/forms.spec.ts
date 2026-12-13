@@ -668,6 +668,31 @@ test.describe('talent workspace reads and writes the API', () => {
     await expect(page.getByRole('button', { name: 'Request enrollment' })).toBeVisible();
   });
 
+  test('a pending course request can be withdrawn', async ({ page }) => {
+    await signIn(page, address('ready'), '/talent/courses');
+    await Promise.all([reply(page, 'POST', `/talent/courses/${DATA_COHORT}/enroll`), page.locator('.dw-course').first().getByRole('button', { name: 'Request enrollment' }).click()]);
+    await expect(page.getByText('Pending approval')).toBeVisible();
+    const [withdrawn] = await Promise.all([
+      reply(page, 'PATCH', `/talent/courses/enrollment-requests/e-${DATA_COHORT}/withdraw`),
+      page.getByRole('button', { name: 'Withdraw request' }).click(),
+    ]);
+    expect(withdrawn.status()).toBe(200);
+    await expect(page.locator('.dw-course').first().getByRole('button', { name: 'Request enrollment' })).toBeVisible();
+  });
+
+  test('opportunities list from GET /opportunities and apply posts disclosure consent', async ({ page }) => {
+    await signIn(page, address('ready'), '/talent/opportunities');
+    await expect(page.getByRole('heading', { name: 'Junior Fibre Technician' })).toBeVisible();
+    await page.getByRole('checkbox', { name: /share my profile/ }).check({ force: true });
+    const [applied] = await Promise.all([
+      reply(page, 'POST', '/opportunities/55555555-5555-4555-8555-555555555551/apply'),
+      page.getByRole('button', { name: 'Apply for free' }).click(),
+    ]);
+    expect(applied.status()).toBe(200);
+    expect(applied.request().postDataJSON()).toEqual({ disclosureConsent: true });
+    await expect(page.getByRole('status')).toHaveText('Submitted');
+  });
+
   test('home and the roadmap recommend the course that fits, and keep requested courses out of confirmed progress', async ({ page }) => {
     await signIn(page, address('ready'));
     const hero = page.locator('section[aria-labelledby="roadmap-heading"]');
@@ -734,10 +759,18 @@ test.describe('talent workspace reads and writes the API', () => {
     await expect(rows.filter({ hasText: 'Google Data Analytics' }).getByText('In review')).toBeVisible();
 
     // A reviewer approves it: the certificate and the skill it covers are verified.
-    await asPerson(page, `/__decide/${(await sent.json()).id}`, { decision: 'APPROVE' });
+    const credentialId = (await sent.json()).id;
+    await asPerson(page, `/__decide/${credentialId}`, { decision: 'APPROVE' });
     await open(page, '/talent/credentials');
     await expect(page.locator('.cr-stats')).toContainText('2Verified0In review1Not verified');
     await expect(rows.filter({ hasText: 'SQL for analysis' }).getByText('On your profile')).toBeVisible();
+    const [shown] = await Promise.all([
+      reply(page, 'PATCH', `/passport/credentials/${credentialId}/visibility`),
+      rows.filter({ hasText: 'Google Data Analytics' }).getByRole('button', { name: 'Show on profile' }).click(),
+    ]);
+    expect(shown.status()).toBe(200);
+    expect(shown.request().postDataJSON()).toEqual({ publicVisible: true });
+    await expect(rows.filter({ hasText: 'Google Data Analytics' }).getByRole('button', { name: 'Hide from profile' })).toBeVisible();
 
     // An unverified skill can be removed.
     const [removed] = await Promise.all([

@@ -52,6 +52,31 @@ const ENROLLMENT_LABELS: Record<string, string> = {
   ENROLLED: 'Enrolled', COMPLETED: 'Completed', REJECTED: 'Rejected', WITHDRAWN: 'Withdrawn', CANCELLED: 'Cancelled',
 };
 
+const WITHDRAWABLE_ENROLLMENT = new Set(['PENDING_APPROVAL', 'UNDER_REVIEW', 'WAITLISTED']);
+
+function WithdrawEnrollmentButton({ enrollmentId }: { enrollmentId: string }) {
+  const router = useRouter();
+  const [refreshing, startRefresh] = useTransition();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function withdraw() {
+    setPending(true);
+    setError(null);
+    const result = await request(`/talent/courses/enrollment-requests/${encodeURIComponent(enrollmentId)}/withdraw`, { method: 'PATCH', body: {}, auth: true });
+    setPending(false);
+    if (!result.ok) { setError(result.message); return; }
+    startRefresh(() => router.refresh());
+  }
+  return (
+    <>
+      {error ? <Alert>{error}</Alert> : null}
+      <button type="button" className="ui-button ui-button-ghost" onClick={withdraw} disabled={pending || refreshing} aria-busy={pending || refreshing}>
+        {pending || refreshing ? 'Withdrawing…' : 'Withdraw request'}
+      </button>
+    </>
+  );
+}
+
 function ProgramAction({ program, enrolled, details, tone }: { program: Program; enrolled: string[]; details: Record<string, EnrollmentDetails>; tone?: 'primary' | 'signal' }) {
   const cohort = enrolledCohort(program, enrolled) ?? openCohort(program);
   const previous = program.cohorts.find((candidate) => details[candidate.id]);
@@ -63,6 +88,7 @@ function ProgramAction({ program, enrolled, details, tone }: { program: Program;
         {entry.decisionReason ? <p>{entry.decisionReason}</p> : null}
         {entry.attendanceInstructions ? <p>{entry.attendanceInstructions}</p> : null}
         {entry.externalLink && /^https?:\/\//i.test(entry.externalLink) ? <a href={entry.externalLink}>Open course link</a> : null}
+        {entry.id && WITHDRAWABLE_ENROLLMENT.has(entry.status) ? <WithdrawEnrollmentButton enrollmentId={entry.id} /> : null}
       </>
     );
   }
@@ -510,6 +536,14 @@ export function CredentialsManager({ claims, taxonomy, skillIds }: { claims: Cla
     if (!result.ok) setFailure(result.message);
     else refresh();
   };
+  const setCredentialVisibility = async (claim: Claim, publicVisible: boolean) => {
+    setFailure(null);
+    const result = await request(`/passport/credentials/${encodeURIComponent(claim.id)}/visibility`, {
+      method: 'PATCH', auth: true, body: { publicVisible },
+    });
+    if (!result.ok) setFailure(result.message);
+    else refresh();
+  };
 
   if (adding) {
     return (
@@ -573,6 +607,11 @@ export function CredentialsManager({ claims, taxonomy, skillIds }: { claims: Cla
                   <div className="cr-status"><StatusTag status={c.status} /></div>
                   <div className="cr-act">
                     {c.status === 'VERIFIED' && c.type === 'SKILL' ? <span className="dw-meta"><Icon name="eye" size={14} /> On your profile</span> : null}
+                    {c.status === 'VERIFIED' && c.source === 'credential' ? (
+                      <button type="button" className="ui-link-button" onClick={() => setCredentialVisibility(c, !c.publicVisible)}>
+                        {c.publicVisible ? 'Hide from profile' : 'Show on profile'}
+                      </button>
+                    ) : null}
                     {c.status !== 'VERIFIED' ? (
                       <button type="button" className="ui-link-button" onClick={() => remove(c)} disabled={removing === c.id} aria-label={`Remove ${c.title}`}>{removing === c.id ? 'Removing…' : 'Remove'}</button>
                     ) : null}

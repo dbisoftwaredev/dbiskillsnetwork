@@ -27,6 +27,12 @@ const PROGRAMS = [
     categories: [category('fibre-optics-transmission', 'Fibre Optics & Transmission', 'TELECOMMS')],
     cohorts: [cohort('22222222-2222-4222-8222-222222222222', 'p-fibre', 'UPCOMING', '2027-02-01', null)] },
 ];
+const OPPORTUNITIES = [
+  { id: '55555555-5555-4555-8555-555555555551', title: 'Junior Fibre Technician', description: 'Field splicing and OTDR support in Lagos.', type: 'JOB',
+    state: 'Lagos', lga: 'Ikeja', remote: false, eligibility: 'Fibre Optics Lab or equivalent experience.', allowReapplication: false,
+    organization: { id: 'org-verified', name: 'Verified Co', verificationStatus: 'VERIFIED' },
+    categories: [category('fibre-optics-transmission', 'Fibre Optics & Transmission', 'TELECOMMS')] },
+];
 const TAXONOMY = [
   ['33333333-3333-4333-8333-000000000001', 'SQL for analysis', 'data-analytics', 'Data Analytics'],
   ['33333333-3333-4333-8333-000000000002', 'Data dashboards', 'data-analytics', 'Data Analytics'],
@@ -60,7 +66,7 @@ function user(email) {
       onboarding: ready
         ? { primaryGoal: 'FIND_JOB', persona: null, targetOccupation: 'Data Analyst', step: 'SKILLS', completedAt: null }
         : { primaryGoal: null, persona: null, targetOccupation: null, step: 'GOAL', completedAt: null },
-      handle: `${local(email).replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`, visibility: 'PUBLIC', skills: [], credentials: [], enrolled: [],
+      handle: `${local(email).replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`, visibility: 'PUBLIC', skills: [], credentials: [], enrolled: [], applications: [],
     });
   }
   return users.get(email);
@@ -159,6 +165,9 @@ function route(method, path, body, request) {
 
   // Public reads.
   if (path === '/programs' && method === 'GET') return [200, { total: PROGRAMS.length, programs: PROGRAMS }];
+  if (path === '/opportunities' && method === 'GET') {
+    return [200, { total: OPPORTUNITIES.length, items: OPPORTUNITIES }];
+  }
   if (path === '/taxonomy/skills' && method === 'GET') return [200, { version: 'v1', skills: TAXONOMY }];
   const publicMatch = path.match(/^\/passport\/public\/([^/]+)$/);
   if (publicMatch && method === 'GET') {
@@ -232,6 +241,45 @@ function route(method, path, body, request) {
     if (!account.enrolled.includes(id)) account.enrolled.push(id);
     return [200, { id: `e-${id}`, cohortId: id, userId: account.id, status: 'PENDING_APPROVAL' }];
   }
+  const withdrawEnrol = path.match(/^\/talent\/courses\/enrollment-requests\/([^/]+)\/withdraw$/);
+  if (withdrawEnrol && method === 'PATCH') {
+    const enrollmentId = decodeURIComponent(withdrawEnrol[1]);
+    const cohortId = enrollmentId.replace(/^e-/, '');
+    account.enrolled = account.enrolled.filter((id) => id !== cohortId);
+    return [200, { id: enrollmentId, status: 'WITHDRAWN' }];
+  }
+  if (path === '/users/me/notifications' && method === 'GET') return [200, []];
+  if (path === '/opportunities/applications/me' && method === 'GET') return [200, account.applications];
+  const apply = path.match(/^\/opportunities\/([^/]+)\/apply$/);
+  if (apply && method === 'POST') {
+    if (input.disclosureConsent !== true) return [400, { message: 'Explicit disclosureConsent is required before applying' }];
+    const opportunityId = decodeURIComponent(apply[1]);
+    if (!OPPORTUNITIES.some((item) => item.id === opportunityId)) return [404, { message: 'Opportunity not found' }];
+    if (account.applications.some((item) => item.opportunityId === opportunityId && !['REJECTED', 'WITHDRAWN'].includes(item.status))) {
+      return [409, { message: 'You have already applied to this opportunity' }];
+    }
+    const application = {
+      id: uuid(), opportunityId, status: 'SUBMITTED', attempt: account.applications.filter((item) => item.opportunityId === opportunityId).length + 1,
+      response: null, applicantReply: null, appliedAt: now(),
+    };
+    account.applications.unshift(application);
+    return [200, { application, feeChargedNgn: 0 }];
+  }
+  const applicationAction = path.match(/^\/opportunities\/applications\/me\/([^/]+)\/(withdraw|reply)$/);
+  if (applicationAction && method === 'PATCH') {
+    const application = account.applications.find((item) => item.id === decodeURIComponent(applicationAction[1]));
+    if (!application) return [404, { message: 'Application not found' }];
+    if (applicationAction[2] === 'withdraw') {
+      if (['ACCEPTED', 'REJECTED', 'WITHDRAWN'].includes(application.status)) return [409, { message: 'This application cannot be updated' }];
+      application.status = 'WITHDRAWN';
+      return [200, { id: application.id, status: 'WITHDRAWN' }];
+    }
+    if (application.status !== 'ADDITIONAL_INFORMATION_REQUIRED') return [409, { message: 'This application cannot be updated' }];
+    if (!String(input.reply ?? '').trim()) return [400, { message: 'A reply is required' }];
+    application.status = 'UNDER_REVIEW';
+    application.applicantReply = String(input.reply).trim();
+    return [200, { id: application.id, status: 'UNDER_REVIEW' }];
+  }
 
   // Passport, skills and certificates
   if (path === '/passport/me' && method === 'GET') return [200, passport(account)];
@@ -270,9 +318,16 @@ function route(method, path, body, request) {
     if (input.objectKey && uploads.get(input.objectKey)?.sha256 !== input.documentSha256) return [400, { message: 'The uploaded file does not match its fingerprint' }];
     const item = { id: uuid(), userId: account.id, title: input.title, qualificationCode: input.qualificationCode ?? null, issuer: input.issuer, documentName: input.documentName,
       documentSha256: input.documentSha256, objectKey: input.objectKey ?? null, issueDate: input.issueDate ?? null, expiryDate: null, mappedSkillIds: ids, rplRequested: true,
-      rplStatus: 'PENDING', decidedByUserId: null, decisionReason: null, decidedAt: null, notes: null, createdAt: now(), updatedAt: now() };
+      rplStatus: 'PENDING', publicVisible: false, decidedByUserId: null, decisionReason: null, decidedAt: null, notes: null, createdAt: now(), updatedAt: now() };
     account.credentials.unshift(item);
     return [201, item];
+  }
+  const credVis = path.match(/^\/passport\/credentials\/([^/]+)\/visibility$/);
+  if (credVis && method === 'PATCH') {
+    const item = account.credentials.find((c) => c.id === decodeURIComponent(credVis[1]));
+    if (!item || (input.publicVisible && item.rplStatus !== 'APPROVED')) return [404, { message: 'Eligible credential not found' }];
+    item.publicVisible = Boolean(input.publicVisible);
+    return [200, { id: item.id, publicVisible: item.publicVisible }];
   }
   const credDel = path.match(/^\/passport\/credentials\/([^/]+)$/);
   if (credDel && method === 'DELETE') {
