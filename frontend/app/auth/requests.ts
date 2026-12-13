@@ -123,7 +123,7 @@ export async function completeMfa(form: FormData, challengeToken: string | undef
 export async function completeAccountSetup(form: FormData, setupToken: string | undefined): Promise<FormState | void> {
   const accountType = text(form, 'accountType');
   if (accountType !== 'TALENT' && accountType !== 'ORGANIZATION_REPRESENTATIVE') {
-    return { fields: { accountType: 'Choose individual or organization to continue.' } };
+    return { fields: { accountType: 'Choose Learner or Partner to continue.' } };
   }
 
   const result = await request<Tokens>('/auth/complete-account-setup', { body: { setupToken, accountType } });

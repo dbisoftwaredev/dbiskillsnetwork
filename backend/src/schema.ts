@@ -564,10 +564,14 @@ export const sponsorships = pgTable('sponsorships', {
   confirmedByAdminId: uuid('confirmed_by_admin_id').references(() => platformAdmins.id),
   confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
   notes: varchar('notes', { length: 1000 }),
+  invoiceNumber: varchar('invoice_number', { length: 50 }),
+  receiptNumber: varchar('receipt_number', { length: 50 }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   uniqueIndex('sponsorships_slug_unique').on(table.slug),
+  uniqueIndex('sponsorships_invoice_number_unique').on(table.invoiceNumber),
+  uniqueIndex('sponsorships_receipt_number_unique').on(table.receiptNumber),
   index('sponsorships_org_idx').on(table.organizationId),
   index('sponsorships_owner_idx').on(table.ownerUserId),
 ]);

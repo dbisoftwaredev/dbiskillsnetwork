@@ -16,6 +16,13 @@ type Role = 'OWNER' | 'ADMIN' | 'RECRUITER' | 'REVIEWER';
 export { DEMO_ENABLED, isDemoPath } from './demo-gate';
 
 type DemoOrg = { id: string; name: string; cacRegistrationNumber: string | null; sector: string | null; verificationStatus: 'UNVERIFIED' | 'PENDING_REVIEW' | 'VERIFIED' | 'REJECTED'; createdAt: string; members: { userId: string; email: string; role: Role; joinedAt: string }[] };
+type DemoPledge = {
+  id: string; ownerUserId: string; sponsorName: string; sponsorType: 'INDIVIDUAL' | 'ORGANIZATION';
+  organizationId: string | null; status: 'PLEDGED' | 'ACTIVE' | 'COMPLETED'; amountNgn: number;
+  invoiceNumber: string | null; receiptNumber: string | null; paymentReference: string | null;
+  confirmedAt: string | null; targetState: string | null; targetLga: string | null; targetBeneficiaries: number;
+  sponsorVisibilityEnabled: boolean; createdAt: string; programs: { id: string; slug: string; title: string }[];
+};
 type DemoAccount = {
   id: string; email: string; accountType: AccountType; mfaEnabled: boolean; createdAt: string;
   profile: { displayName: string | null; location: string | null } & Partial<Record<(typeof PERSONAL)[number], string | null>>;
@@ -27,9 +34,10 @@ type DemoAccount = {
 const PERSONAL = ['firstName', 'otherNames', 'surname', 'dateOfBirth', 'gender', 'maritalStatus', 'stateOfOrigin', 'lgaOfOrigin', 'stateOfResidence'] as const;
 
 // Survives dev hot reloads; resets when the dev server restarts.
-type DemoStore = { accounts: Map<string, DemoAccount>; orgs: Map<string, DemoOrg> };
+type DemoStore = { accounts: Map<string, DemoAccount>; orgs: Map<string, DemoOrg>; pledges: Map<string, DemoPledge> };
 const holder = globalThis as { __dbiDemo?: DemoStore };
-const store: DemoStore = holder.__dbiDemo ?? (holder.__dbiDemo = { accounts: new Map(), orgs: new Map() });
+const store: DemoStore = holder.__dbiDemo ?? (holder.__dbiDemo = { accounts: new Map(), orgs: new Map(), pledges: new Map() });
+if (!store.pledges) store.pledges = new Map();
 
 const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
 const idFor = (email: string) => `demo-${Buffer.from(email).toString('hex').slice(0, 24)}`;
@@ -115,7 +123,7 @@ export function demoResponse(path: string, method: string, body: unknown, token:
 
   if (path === '/auth/complete-account-setup') {
     const type = input.accountType;
-    if (type !== 'TALENT' && type !== 'ORGANIZATION_REPRESENTATIVE') return fail(400, 'Choose individual or organization to continue.');
+    if (type !== 'TALENT' && type !== 'ORGANIZATION_REPRESENTATIVE') return fail(400, 'Choose Learner or Partner to continue.');
     return ok(demoTokens(account.email, type));
   }
 
@@ -250,6 +258,74 @@ export function demoResponse(path: string, method: string, body: unknown, token:
     if (userId && method === 'DELETE') {
       org.members = org.members.filter((m) => m.userId !== decodeURIComponent(userId) || m.role === 'OWNER');
       return ok();
+    }
+  }
+
+  const billingOrgIds = () => mine().filter((org) => {
+    const role = org.members.find((m) => m.userId === account.id)?.role;
+    return role === 'OWNER' || role === 'ADMIN';
+  }).map((org) => org.id);
+  const canSeePledge = (pledge: DemoPledge) => (
+    (!pledge.organizationId && pledge.ownerUserId === account.id)
+    || Boolean(pledge.organizationId && billingOrgIds().includes(pledge.organizationId))
+  );
+  const pledgeView = (pledge: DemoPledge) => ({
+    id: pledge.id, sponsorName: pledge.sponsorName, sponsorType: pledge.sponsorType, organizationId: pledge.organizationId,
+    status: pledge.status, amountNgn: pledge.amountNgn, invoiceNumber: pledge.invoiceNumber, receiptNumber: pledge.receiptNumber,
+    paymentReference: pledge.paymentReference, confirmedAt: pledge.confirmedAt, targetState: pledge.targetState, targetLga: pledge.targetLga,
+    targetBeneficiaries: pledge.targetBeneficiaries, sponsorVisibilityEnabled: pledge.sponsorVisibilityEnabled, programs: pledge.programs,
+  });
+
+  if (path === '/sponsorships/me' && method === 'GET') {
+    return ok([...store.pledges.values()].filter(canSeePledge).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(pledgeView));
+  }
+  if (path === '/sponsorships' && method === 'POST') {
+    const programIds = Array.isArray(input.programIds) ? input.programIds.map(String) : [];
+    const linked = PROGRAMS.filter((program) => programIds.includes(program.id)).map((program) => ({ id: program.id, slug: program.slug, title: program.title }));
+    if (!linked.length) return fail(400, 'Choose at least one programme.');
+    const sponsorType = input.sponsorType === 'ORGANIZATION' ? 'ORGANIZATION' : 'INDIVIDUAL';
+    const organizationId = sponsorType === 'ORGANIZATION' ? String(input.organizationId ?? '') : '';
+    if (sponsorType === 'ORGANIZATION' && !billingOrgIds().includes(organizationId)) return fail(403, 'You do not have access to this sponsorship');
+    const amountNgn = Number(input.amountNgn);
+    if (!Number.isFinite(amountNgn) || amountNgn < 1000) return fail(400, 'Enter an amount of at least NGN 1,000.');
+    const id = `20000000-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, '0')}`;
+    const pledge: DemoPledge = {
+      id, ownerUserId: account.id, sponsorName: String(input.sponsorName ?? '').trim() || account.email, sponsorType,
+      organizationId: organizationId || null, status: 'PLEDGED', amountNgn, invoiceNumber: `DBI-INV-2026-${id.replace(/-/g, '')}`,
+      receiptNumber: null, paymentReference: null, confirmedAt: null,
+      targetState: typeof input.targetState === 'string' ? input.targetState : null,
+      targetLga: typeof input.targetLga === 'string' ? input.targetLga : null,
+      targetBeneficiaries: Number(input.targetBeneficiaries) || 1,
+      sponsorVisibilityEnabled: input.sponsorVisibilityEnabled !== false, createdAt: now, programs: linked,
+    };
+    store.pledges.set(id, pledge);
+    return ok(pledgeView(pledge), 201);
+  }
+  const billingMatch = path.match(/^\/sponsorships\/([^/]+)\/(invoice|impact-report|visibility)$/);
+  if (billingMatch) {
+    const pledge = store.pledges.get(decodeURIComponent(billingMatch[1]));
+    if (!pledge) return fail(404, 'Sponsorship not found');
+    if (!canSeePledge(pledge)) return fail(403, 'You do not have access to this sponsorship');
+    if (billingMatch[2] === 'visibility' && method === 'PATCH') {
+      pledge.sponsorVisibilityEnabled = Boolean(input.sponsorVisibilityEnabled);
+      return ok({ sponsorVisibilityEnabled: pledge.sponsorVisibilityEnabled });
+    }
+    if (billingMatch[2] === 'invoice' && method === 'GET') {
+      const base = { id: pledge.id, sponsorName: pledge.sponsorName, amountNgn: pledge.amountNgn, currency: 'NGN', status: pledge.status,
+        invoiceNumber: pledge.invoiceNumber, receiptNumber: pledge.receiptNumber };
+      if (pledge.status === 'PLEDGED' && pledge.invoiceNumber) {
+        return ok({ ...base, documentType: 'INVOICE', issuedAt: pledge.createdAt, paymentInstructions: 'Contact DBI for payment instructions.' });
+      }
+      if ((pledge.status === 'ACTIVE' || pledge.status === 'COMPLETED') && pledge.receiptNumber) {
+        return ok({ ...base, documentType: 'RECEIPT', issuedAt: pledge.confirmedAt ?? pledge.createdAt, confirmedAt: pledge.confirmedAt, paymentReference: pledge.paymentReference });
+      }
+      return fail(404, 'No billing document is available for this sponsorship');
+    }
+    if (billingMatch[2] === 'impact-report' && method === 'GET') {
+      return ok({
+        ...pledgeView(pledge),
+        metrics: { enrolledCount: null, completedCount: null, ageBandBreakdown: {} },
+      });
     }
   }
 

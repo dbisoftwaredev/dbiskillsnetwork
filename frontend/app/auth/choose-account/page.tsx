@@ -15,7 +15,7 @@ export default async function ChooseAccountPage() {
   return (
     <AuthShell panel="talent">
       <Heading eyebrow="One last step" title="How will you use" accent="your account?">
-        Choose an individual account to head to your talent dashboard, or choose organization to set up a workspace.
+        Choose Learner to build your skills, or Partner to fund training programmes as an individual or organization.
       </Heading>
       <AccountTypeForm setupToken={setupToken} />
     </AuthShell>

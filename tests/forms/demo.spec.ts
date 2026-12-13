@@ -53,15 +53,17 @@ test('sign-up skips email confirmation; an organization account creates a worksp
   await page.waitForURL('**/auth/choose-account');
   await page.waitForLoadState('networkidle');
 
-  await page.getByRole('radio', { name: /For an organization/ }).check({ force: true });
+  await page.getByRole('radio', { name: /Partner \(Individual Sponsor or Organization\)/ }).check({ force: true });
   await page.getByRole('button', { name: 'Continue' }).click();
+  await page.waitForURL((url) => url.pathname === '/organization');
+  await page.getByRole('link', { name: 'Add Organization Details' }).click();
   await page.waitForURL('**/onboarding/organization');
   await page.waitForLoadState('networkidle');
 
   await page.getByLabel('Organization name').fill('Fibrelink Ltd');
   const [org] = await Promise.all([reply(page, 'POST', '/organizations'), page.getByRole('button', { name: 'Create workspace' }).click()]);
   expect(org.status()).toBe(201);
-  await page.waitForURL(/\/organization\?org=.+&created=1$/);
+  await page.waitForURL(/\/organization\?org=.+&created=1/);
   await page.waitForLoadState('networkidle');
   await page.getByLabel('Email address').fill('colleague@example.com');
   const [invited] = await Promise.all([page.waitForResponse((r) => r.url().endsWith('/members/invite')), page.getByRole('button', { name: 'Send invitation' }).click()]);

@@ -107,16 +107,19 @@ test.describe('sign up and confirm email', () => {
     await page.waitForURL('**/onboarding/talent'); // a new talent completes their profile first
   });
 
-  test('choosing an organization account leads to workspace setup', async ({ page }) => {
+  test('choosing a partner account opens the partner workspace without organization setup', async ({ page }) => {
     const email = address('orgnew');
     await open(page, `/auth/verify-email?token=${encodeURIComponent(`verify:${email}`)}`);
     await page.getByRole('button', { name: 'Confirm my email' }).click();
     await page.waitForURL('**/auth/choose-account');
     await page.waitForLoadState('networkidle');
-    await page.getByRole('radio', { name: /For an organization/ }).check({ force: true });
+    await expect(page.getByRole('radio', { name: /^Learner/ })).toBeVisible();
+    await page.getByRole('radio', { name: /Partner \(Individual Sponsor or Organization\)/ }).check({ force: true });
     const [setup] = await Promise.all([reply(page, 'POST', '/auth/complete-account-setup'), page.getByRole('button', { name: 'Continue' }).click()]);
     expect(setup.request().postDataJSON().accountType).toBe('ORGANIZATION_REPRESENTATIVE');
-    await page.waitForURL('**/onboarding/organization');
+    await page.waitForURL((url) => url.pathname === '/organization');
+    await expect(page.getByRole('heading', { name: 'Partner Workspace' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Add Organization Details' })).toBeVisible();
   });
 });
 
@@ -410,6 +413,8 @@ test.describe('organization workspace', () => {
   test('create a workspace, edit it, invite and remove teammates', async ({ page }) => {
     const email = address('org');
     await signIn(page, email);
+    await expect(page).toHaveURL(/\/organization$/);
+    await page.getByRole('link', { name: 'Add Organization Details' }).click();
     await expect(page).toHaveURL(/\/onboarding\/organization$/);
 
     await page.getByLabel('CAC registration number').fill('hello');
@@ -428,10 +433,13 @@ test.describe('organization workspace', () => {
     const [created] = await Promise.all([reply(page, 'POST', '/organizations'), page.getByRole('button', { name: 'Create workspace' }).click()]);
     expect(created.status()).toBe(201);
     expect(created.request().postDataJSON()).toEqual({ name: 'Fibrelink Ltd', cacRegistrationNumber: 'RC123456', sector: 'Telecommunications' });
-    await page.waitForURL(/\/organization\?org=org-\d+&created=1$/);
+    await page.waitForURL(/\/organization\?org=org-\d+&created=1/);
     await page.waitForLoadState('networkidle');
     await expect(page.getByText('Your workspace is ready. Next, invite your team.')).toBeVisible();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Fibrelink Ltd');
+
+    await page.getByRole('navigation', { name: 'Partner workspace' }).getByRole('link', { name: 'Verification & Profile' }).click();
+    await expect(page).toHaveURL(/#profile/);
 
     // Edit: saved with PATCH, and the server-rendered heading follows.
     await page.getByLabel('Organization name').fill('Fibrelink Nigeria');
@@ -440,6 +448,9 @@ test.describe('organization workspace', () => {
     expect(edited.request().postDataJSON()).toEqual({ name: 'Fibrelink Nigeria', cacRegistrationNumber: 'RC123456', sector: 'Telecommunications' });
     await expect(page.getByText('Changes saved.')).toBeVisible();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Fibrelink Nigeria');
+
+    await page.getByRole('navigation', { name: 'Partner workspace' }).getByRole('link', { name: 'Team Members' }).click();
+    await expect(page).toHaveURL(/#team/);
 
     // Invite: bad address, someone already in the team (409), then a new colleague (201).
     const invite = page.getByRole('button', { name: 'Send invitation' });
@@ -480,9 +491,149 @@ test.describe('organization workspace', () => {
     const [good] = await Promise.all([reply(page, 'POST', '/organizations/invitations/accept'), page.getByRole('button', { name: 'Join workspace' }).click()]);
     expect(good.status()).toBe(200);
     expect(good.request().postDataJSON()).toEqual({ token: 'good-invite' });
-    await page.waitForURL(/\/organization\?org=org-\d+&joined=1$/);
+    await page.waitForURL(/\/organization\?org=org-\d+&joined=1/);
     await expect(page.getByText('You’ve joined Invited Co.')).toBeVisible();
     await expect(page.getByText('Only owners and admins can invite teammates.')).toBeVisible();
+  });
+});
+
+test.describe('partner workspace', () => {
+  async function expectSoonItems(page: Page) {
+    const nav = page.getByRole('navigation', { name: 'Partner workspace' });
+    await expect(nav.getByText('Post an Opportunity')).toBeVisible();
+    await expect(nav.getByText('Applicants')).toBeVisible();
+    await expect(nav.getByText('Soon')).toHaveCount(2);
+    await expect(nav.getByRole('link', { name: 'Post an Opportunity' })).toHaveCount(0);
+    await expect(nav.getByRole('link', { name: 'Applicants' })).toHaveCount(0);
+  }
+
+  test('a first-time individual sponsor lands in the workspace, pledges, and opens security', async ({ page }) => {
+    await signIn(page, address('orgsolo'));
+    await expect(page).toHaveURL(/\/organization$/);
+    await expect(page.getByRole('heading', { name: 'Partner Workspace' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Add Organization Details' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Send Sponsorship Request' }).first()).toBeVisible();
+    await expectSoonItems(page);
+
+    await page.getByRole('navigation', { name: 'Partner workspace' }).getByRole('link', { name: 'Send Sponsorship Request' }).click();
+    await page.waitForURL(/\/organization\/sponsorships\/new/);
+    await expect(page.getByText('This pledge is in your name as an individual sponsor.')).toBeVisible();
+    await page.getByLabel('Name on the invoice').fill('Ada Sponsor');
+    await page.getByLabel('Amount (NGN)').fill('250000');
+    await page.getByRole('checkbox', { name: 'Data Analytics Bootcamp' }).check();
+    await page.getByLabel('People this pledge should fund').fill('20');
+    const [created] = await Promise.all([reply(page, 'POST', '/sponsorships'), page.getByRole('button', { name: 'Send sponsorship request' }).click()]);
+    expect(created.status()).toBe(201);
+    expect(created.request().postDataJSON()).toMatchObject({
+      sponsorName: 'Ada Sponsor', sponsorType: 'INDIVIDUAL', amountNgn: 250000, targetBeneficiaries: 20, sponsorVisibilityEnabled: true,
+    });
+    expect(created.request().postDataJSON().organizationId).toBeUndefined();
+    await expect(page.getByRole('heading', { name: 'Invoice' })).toBeVisible();
+    const pledgedId = new URL(page.url()).pathname.split('/').pop();
+    await expect(page.getByText('NGN 250,000', { exact: true })).toBeVisible();
+    await expect(page.getByText('Contact DBI for payment instructions.')).toBeVisible();
+    await expect(page.getByText('Impact figures appear once enough candidates are enrolled for a privacy-safe report.')).toBeVisible();
+    await expect(page.getByText('Let sponsored candidates see the sponsor’s name')).toBeVisible();
+    await page.getByLabel('Let sponsored candidates see the sponsor’s name').uncheck();
+    const [visibility] = await Promise.all([reply(page, 'PATCH', `/sponsorships/${pledgedId}/visibility`), page.getByRole('button', { name: 'Save visibility' }).click()]);
+    expect(visibility.status()).toBe(200);
+    expect(visibility.request().postDataJSON()).toEqual({ sponsorVisibilityEnabled: false });
+    await expect(page.getByText('Visibility saved.')).toBeVisible();
+    await expect(page.getByLabel('Let sponsored candidates see the sponsor’s name')).not.toBeChecked();
+
+    await page.getByRole('navigation', { name: 'Partner workspace' }).getByRole('link', { name: 'Security' }).click();
+    await page.waitForURL(/\/account\/security/);
+    await expect(page.getByRole('heading', { name: 'Security' })).toBeVisible();
+  });
+
+  test('an unverified organization can send a sponsorship before CAC verification', async ({ page }) => {
+    await signIn(page, address('orgunverified'));
+    await page.getByRole('link', { name: 'Add Organization Details' }).click();
+    await page.getByLabel('Organization name').fill('Unverified Fibre Ltd');
+    await Promise.all([reply(page, 'POST', '/organizations'), page.getByRole('button', { name: 'Create workspace' }).click()]);
+    await page.waitForURL(/\/organization\?org=/);
+    await expect(page.getByText('Not yet verified')).toBeVisible();
+    await expectSoonItems(page);
+
+    await page.getByRole('navigation', { name: 'Partner workspace' }).getByRole('link', { name: 'Send Sponsorship Request' }).click();
+    await page.getByRole('radio', { name: /On behalf of an organization/ }).check({ force: true });
+    await page.getByRole('checkbox', { name: 'Fibre Optics Lab' }).check();
+    await page.getByLabel('Amount (NGN)').fill('1500000');
+    await page.getByLabel('People this pledge should fund').fill('40');
+    const [created] = await Promise.all([reply(page, 'POST', '/sponsorships'), page.getByRole('button', { name: 'Send sponsorship request' }).click()]);
+    expect(created.status()).toBe(201);
+    expect(created.request().postDataJSON()).toMatchObject({ sponsorType: 'ORGANIZATION', sponsorName: 'Unverified Fibre Ltd', amountNgn: 1500000 });
+    expect(created.request().postDataJSON().organizationId).toMatch(/^org-\d+$/);
+    await expect(page.getByRole('heading', { name: 'Invoice' })).toBeVisible();
+    await page.getByRole('navigation', { name: 'Partner workspace' }).getByRole('link', { name: 'My Sponsorships & Invoices' }).click();
+    await expect(page.getByText('NGN 1,500,000')).toBeVisible();
+    await expect(page.getByText('Pledged')).toBeVisible();
+    await expect(page.getByRole('link', { name: /Invoice DBI-INV-/ })).toBeVisible();
+  });
+
+  test('organization switching keeps profile and team, and roles still gate edits', async ({ page }) => {
+    await signIn(page, address('orgmulti'));
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('North Hub');
+    await page.getByRole('navigation', { name: 'Your organizations' }).getByRole('link', { name: 'South Hub' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('South Hub');
+    await expect(page).toHaveURL(/org=org-\d+/);
+
+    await page.getByRole('navigation', { name: 'Partner workspace' }).getByRole('link', { name: 'Verification & Profile' }).click();
+    await expect(page).toHaveURL(/#profile$/);
+    await page.getByRole('navigation', { name: 'Your organizations' }).getByRole('link', { name: 'North Hub' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('North Hub');
+    expect(new URL(page.url()).hash).toBe('#profile');
+    await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible();
+
+    await page.getByRole('navigation', { name: 'Partner workspace' }).getByRole('link', { name: 'Team Members' }).click();
+    await expect(page).toHaveURL(/#team$/);
+    await expect(page.getByRole('heading', { name: 'Team', exact: true })).toBeVisible();
+  });
+
+  test('a recruiter cannot edit the profile or invite, and Soon items stay static when verified', async ({ page }) => {
+    await signIn(page, address('orgrecruiter'));
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Verified Co');
+    await expect(page.getByText('Verified by DBI')).toBeVisible();
+    await expectSoonItems(page);
+
+    await page.getByRole('navigation', { name: 'Partner workspace' }).getByRole('link', { name: 'Verification & Profile' }).click();
+    await expect(page.getByRole('button', { name: 'Save changes' })).toHaveCount(0);
+    await page.getByRole('navigation', { name: 'Partner workspace' }).getByRole('link', { name: 'Team Members' }).click();
+    await expect(page.getByText('Only owners and admins can invite teammates.')).toBeVisible();
+
+    await page.getByRole('navigation', { name: 'Partner workspace' }).getByRole('link', { name: 'Send Sponsorship Request' }).click();
+    await expect(page.getByText('This pledge is in your name as an individual sponsor.')).toBeVisible();
+    await expect(page.getByRole('radio', { name: /On behalf of an organization/ })).toHaveCount(0);
+
+    const orgId = new URL(page.url()).searchParams.get('org');
+    const blockedInvoice = await page.request.get(`${MOCK}/api/v1/sponsorships/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/invoice`, {
+      headers: { authorization: `Bearer ${(await page.context().cookies()).find((c) => c.name === 'dbi_access')?.value}` },
+    });
+    expect(blockedInvoice.status()).toBe(403);
+
+    const refused = await page.request.post(`${MOCK}/api/v1/sponsorships`, {
+      headers: {
+        authorization: `Bearer ${(await page.context().cookies()).find((c) => c.name === 'dbi_access')?.value}`,
+        'content-type': 'application/json',
+      },
+      data: {
+        sponsorName: 'Verified Co', sponsorType: 'ORGANIZATION', organizationId: orgId, amountNgn: 5000,
+        programIds: ['p-data'], targetBeneficiaries: 2,
+      },
+    });
+    expect(refused.status()).toBe(403);
+  });
+
+  test('verified partners still see Post an Opportunity and Applicants as Soon', async ({ page }) => {
+    await signIn(page, address('orgverified'));
+    await expect(page.getByText('Verified by DBI')).toBeVisible();
+    await expectSoonItems(page);
+    await page.getByRole('navigation', { name: 'Partner workspace' }).getByRole('link', { name: 'My Sponsorships & Invoices' }).click();
+    await expect(page.getByText('NGN 2,000,000')).toBeVisible();
+    await expect(page.getByText('Active')).toBeVisible();
+    await page.getByRole('link', { name: /Receipt DBI-RCT-/ }).click();
+    await expect(page.getByRole('heading', { name: 'Payment receipt' })).toBeVisible();
+    await expect(page.getByText('DBI-PAY-SEED')).toBeVisible();
   });
 });
 
