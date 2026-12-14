@@ -839,6 +839,7 @@ test.describe('talent workspace reads and writes the API', () => {
   });
 
   test('the downloaded Passport QR matches the share link and follows visibility changes', async ({ page, browser }) => {
+    test.setTimeout(60_000);
     const email = address('ready');
     await signIn(page, email, '/talent/profile');
     await expect(page.getByRole('radio', { name: /Anyone with the link/ })).toBeChecked();
@@ -857,13 +858,25 @@ test.describe('talent workspace reads and writes the API', () => {
       canvas.height = image.height;
       const context = canvas.getContext('2d')!;
       context.drawImage(image, 0, 0);
-      return {
-        width: canvas.width,
-        height: canvas.height,
-        data: Array.from(context.getImageData(0, 0, canvas.width, canvas.height).data),
-      };
+      const rgba = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      let hasBrandInk = false;
+      for (let offset = canvas.width ** 2 * 4; offset < rgba.length; offset += 4) {
+        if (rgba[offset] === 16 && rgba[offset + 1] === 38 && rgba[offset + 2] === 59) {
+          hasBrandInk = true;
+          break;
+        }
+      }
+      const data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(',')[1]);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(new Blob([rgba.buffer]));
+      });
+      return { width: canvas.width, height: canvas.height, hasBrandInk, data };
     }, 'data:image/png;base64,' + png.toString('base64'));
-    const decoded = jsQR(Uint8ClampedArray.from(pixels.data), pixels.width, pixels.height);
+    expect(pixels.height).toBeGreaterThan(pixels.width);
+    expect(pixels.hasBrandInk).toBe(true);
+    const decoded = jsQR(Uint8ClampedArray.from(Buffer.from(pixels.data, 'base64')), pixels.width, pixels.height);
     const handle = email.split('@')[0].replace(/[^a-z0-9]+/gi, '-').toLowerCase();
     const passportUrl = new URL('/league/' + handle, page.url()).href;
     expect(decoded?.data).toBe(passportUrl);

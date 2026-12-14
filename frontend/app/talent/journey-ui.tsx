@@ -651,9 +651,27 @@ function ShareLink({ handle, visibility }: { handle: string; visibility: Visibil
   async function downloadQr() {
     setQrState('generating');
     try {
-      const { toDataURL } = await import('qrcode');
+      const { toCanvas } = await import('qrcode');
+      const qr = document.createElement('canvas');
+      await toCanvas(qr, shareUrl(), { scale: 12, margin: 4 });
+
+      const image = document.createElement('canvas');
+      const labelSize = Math.floor(qr.width / 12);
+      image.width = qr.width;
+      image.height = qr.height + labelSize * 2;
+      const context = image.getContext('2d');
+      if (!context) throw new Error('Could not render the Passport QR image');
+      context.fillStyle = '#FFFFFF';
+      context.fillRect(0, 0, image.width, image.height);
+      context.drawImage(qr, 0, 0);
+      context.fillStyle = '#10263B';
+      context.font = `bold ${labelSize}px sans-serif`;
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      context.fillText('DBI', image.width / 2, qr.height + labelSize / 2);
+
       const link = document.createElement('a');
-      link.href = await toDataURL(shareUrl(), { scale: 12, margin: 4 });
+      link.href = image.toDataURL('image/png');
       link.download = 'skills-passport-qr.png';
       link.click();
       setQrState('downloaded');
