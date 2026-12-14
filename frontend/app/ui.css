@@ -1135,11 +1135,13 @@
 .pw-shortcut:hover { border-color: var(--line-strong); }
 .pw-shortcut strong { display: block; }
 .pw-shortcut span:last-child { color: var(--muted); font-size: 14px; }
-.pw-pledge-list { display: grid; gap: 16px; }
-.pw-pledge-head { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
-.pw-pledge-head h2 { font-size: 18px; }
+.pw-pledge-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.ui .pw-pledge-list > .ui-card { display: grid; gap: 8px; padding: clamp(16px, 3vw, 26px); }
+.pw-pledge-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 8px 12px; }
+.pw-pledge-head h2 { min-width: 0; font-size: 18px; overflow-wrap: anywhere; }
 .pw-pledge-amount { font-size: 22px; font-weight: 700; }
-.pw-pledge-docs { display: flex; flex-wrap: wrap; gap: 12px 18px; }
+.pw-pledge-docs { display: flex; flex-wrap: wrap; gap: 8px 18px; padding-top: 4px; }
+.pw-pledge-docs a { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .pw-programs { display: grid; gap: 8px; margin: 8px 0; }
 .pw-document-head { display: flex; justify-content: space-between; align-items: start; gap: 16px; }
 .pw-document-meta { margin-top: 8px; }
