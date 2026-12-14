@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import jsQR from 'jsqr';
 import { test as base, expect, type Page, type Request } from '@playwright/test';
 
 // Every form in the frontend, driven in a browser against the production build and the mock API.
@@ -836,19 +838,45 @@ test.describe('talent workspace reads and writes the API', () => {
     await expect(page.getByText('CCNA was sent for review.')).toBeVisible();
   });
 
-  test('who can open the profile link is saved with PATCH /passport/visibility', async ({ page, browser }) => {
+  test('the downloaded Passport QR matches the share link and follows visibility changes', async ({ page, browser }) => {
     const email = address('ready');
     await signIn(page, email, '/talent/profile');
     await expect(page.getByRole('radio', { name: /Anyone with the link/ })).toBeChecked();
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Download QR (PNG)' }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe('skills-passport-qr.png');
+    const png = await readFile((await download.path())!);
+    const pixels = await page.evaluate(async (src) => {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      return {
+        width: canvas.width,
+        height: canvas.height,
+        data: Array.from(context.getImageData(0, 0, canvas.width, canvas.height).data),
+      };
+    }, 'data:image/png;base64,' + png.toString('base64'));
+    const decoded = jsQR(Uint8ClampedArray.from(pixels.data), pixels.width, pixels.height);
+    const handle = email.split('@')[0].replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+    const passportUrl = new URL('/league/' + handle, page.url()).href;
+    expect(decoded?.data).toBe(passportUrl);
+    const visitor = await browser.newPage();
+    expect((await visitor.goto(passportUrl))?.status()).toBe(200);
+
     const [saved] = await Promise.all([reply(page, 'PATCH', '/passport/visibility'), page.getByRole('radio', { name: /Only me/ }).check()]);
     expect(saved.status()).toBe(200);
     expect(saved.request().postDataJSON()).toEqual({ visibility: 'PRIVATE' });
     await open(page, '/talent/profile');
     await expect(page.getByRole('radio', { name: /Only me/ })).toBeChecked();
 
-    const handle = email.split('@')[0].replace(/[^a-z0-9]+/gi, '-').toLowerCase();
-    const visitor = await browser.newPage();
-    await visitor.goto(`/league/${handle}`);
+    await visitor.goto(passportUrl);
     await expect(visitor.getByRole('heading', { level: 1 })).toHaveText('This profile is private');
     const missing = await visitor.goto('/league/no-such-person');
     expect(missing?.status()).toBe(404);

@@ -645,14 +645,34 @@ export function CredentialsManager({ claims, taxonomy, skillIds }: { claims: Cla
 
 function ShareLink({ handle, visibility }: { handle: string; visibility: Visibility }) {
   const [copied, setCopied] = useState(false);
-  const path = `/league/${handle}`;
+  const [qrState, setQrState] = useState<'idle' | 'generating' | 'downloaded' | 'failed'>('idle');
+  const path = `/league/${encodeURIComponent(handle)}`;
+  const shareUrl = () => new URL(path, window.location.origin).href;
+  async function downloadQr() {
+    setQrState('generating');
+    try {
+      const { toDataURL } = await import('qrcode');
+      const link = document.createElement('a');
+      link.href = await toDataURL(shareUrl(), { scale: 12, margin: 4 });
+      link.download = 'skills-passport-qr.png';
+      link.click();
+      setQrState('downloaded');
+    } catch {
+      setQrState('failed');
+    }
+  }
   const copy = async () => {
-    try { await navigator.clipboard.writeText(`${window.location.origin}${path}`); setCopied(true); window.setTimeout(() => setCopied(false), 2500); } catch { setCopied(false); }
+    try { await navigator.clipboard.writeText(shareUrl()); setCopied(true); window.setTimeout(() => setCopied(false), 2500); } catch { setCopied(false); }
   };
   return (
     <div className="dw-share">
       <p className="dw-share-url"><Icon name="lock" size={14} /><span>{path}</span></p>
       <button type="button" className="ui-button ui-button-primary" onClick={copy}>{copied ? 'Link copied' : 'Copy link'}</button>
+      <button type="button" className="ui-button ui-button-ghost" onClick={downloadQr} disabled={qrState === 'generating'}>
+        {qrState === 'generating' ? 'Generating QR…' : 'Download QR (PNG)'}
+      </button>
+      <span className="dw-live" role="status">{qrState === 'downloaded' ? 'Passport QR download started.' : ''}</span>
+      {qrState === 'failed' ? <Alert>Couldn’t generate the QR code. Try again.</Alert> : null}
       <a className="ui-button ui-button-ghost" href={path} target="_blank" rel="noreferrer">Open public page</a>
       <span className="dw-live" role="status">{copied ? 'Profile link copied to your clipboard.' : visibility === 'PRIVATE' ? 'Your profile is set to only you, so the link shows nothing to others.' : ''}</span>
     </div>
