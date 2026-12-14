@@ -29,7 +29,6 @@ test('admin completes MFA and requests password recovery', async ({ page }) => {
   await page.getByLabel('Password', { exact: true }).fill('a-test-password');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.getByLabel('Email verification code').fill('123456');
-  await page.getByRole('button', { name: 'Verify and sign in' }).click();
   await expect(page.getByText('Signed in as Test Operator.')).toBeVisible({ timeout: 15_000 });
   await Promise.all([
     page.waitForURL('**/platform-admin/login'),
