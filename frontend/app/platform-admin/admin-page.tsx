@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   AuditIcon,
   AwardIcon,
@@ -91,10 +91,12 @@ function refreshAccess() {
 
 function useAction() {
   const [pending, setPending] = useState(false);
+  const pendingRef = useRef(false);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
   async function run(action: () => Promise<void>) {
-    if (pending) return;
+    if (pendingRef.current) return;
+    pendingRef.current = true;
     setPending(true);
     setError('');
     setStatus('');
@@ -103,6 +105,7 @@ function useAction() {
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'The request could not be completed.');
     } finally {
+      pendingRef.current = false;
       setPending(false);
     }
   }
@@ -214,7 +217,10 @@ function AuthForm({ page }: { page: PublicPage }) {
           ) : challenge ? (
             <label>
               Email verification code
-              <input className="pa-otp-input" name="code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" placeholder="000000" required />
+              <input className="pa-otp-input" name="code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" placeholder="000000" required disabled={action.pending}
+                onChange={(event) => {
+                  if (/^[0-9]{6}$/.test(event.currentTarget.value)) event.currentTarget.form?.requestSubmit();
+                }} />
             </label>
           ) : (
             <>
