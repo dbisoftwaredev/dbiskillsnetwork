@@ -27,6 +27,12 @@ const PROGRAMS = [
     categories: [category('fibre-optics-transmission', 'Fibre Optics & Transmission', 'TELECOMMS')],
     cohorts: [cohort('22222222-2222-4222-8222-222222222222', 'p-fibre', 'UPCOMING', '2027-02-01', null)] },
 ];
+const OPPORTUNITIES = [
+  { id: '55555555-5555-4555-8555-555555555551', title: 'Junior Fibre Technician', description: 'Field splicing and OTDR support in Lagos.', type: 'JOB',
+    state: 'Lagos', lga: 'Ikeja', remote: false, eligibility: 'Fibre Optics Lab or equivalent experience.', allowReapplication: false,
+    organization: { id: 'org-verified', name: 'Verified Co', verificationStatus: 'VERIFIED' },
+    categories: [category('fibre-optics-transmission', 'Fibre Optics & Transmission', 'TELECOMMS')] },
+];
 const TAXONOMY = [
   ['33333333-3333-4333-8333-000000000001', 'SQL for analysis', 'data-analytics', 'Data Analytics'],
   ['33333333-3333-4333-8333-000000000002', 'Data dashboards', 'data-analytics', 'Data Analytics'],
@@ -39,6 +45,7 @@ const uuid = () => `44444444-4444-4444-8444-${String(nextId++).padStart(12, '0')
 
 const users = new Map();
 const orgs = new Map();
+const pledges = new Map();
 const log = [];
 let nextOrg = 1;
 
@@ -59,7 +66,7 @@ function user(email) {
       onboarding: ready
         ? { primaryGoal: 'FIND_JOB', persona: null, targetOccupation: 'Data Analyst', step: 'SKILLS', completedAt: null }
         : { primaryGoal: null, persona: null, targetOccupation: null, step: 'GOAL', completedAt: null },
-      handle: `${local(email).replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`, visibility: 'PUBLIC', skills: [], credentials: [], enrolled: [],
+      handle: `${local(email).replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`, visibility: 'PUBLIC', skills: [], credentials: [], enrolled: [], applications: [], entries: [],
     });
   }
   return users.get(email);
@@ -100,6 +107,52 @@ function place(state, lga) {
 const orgView = (org, account) => ({ id: org.id, name: org.name, cacRegistrationNumber: org.cacRegistrationNumber, sector: org.sector,
   verificationStatus: org.verificationStatus, createdAt: org.createdAt, role: org.members.find((m) => m.userId === account.id)?.role });
 const mine = (account) => [...orgs.values()].filter((org) => org.members.some((m) => m.userId === account.id));
+const billingOrgIds = (account) => mine(account).filter((org) => ['OWNER', 'ADMIN'].includes(orgView(org, account).role)).map((org) => org.id);
+function seedPartnerOrgs(account) {
+  const name = local(account.email);
+  if (mine(account).length) return;
+  const add = (orgName, status, role) => {
+    const createdAt = now();
+    const members = role === 'RECRUITER'
+      ? [{ userId: 'u-boss', email: 'boss@example.com', role: 'OWNER', joinedAt: createdAt }, { userId: account.id, email: account.email, role: 'RECRUITER', joinedAt: createdAt }]
+      : [{ userId: account.id, email: account.email, role, joinedAt: createdAt }, { userId: 'u-teammate', email: 'teammate@example.com', role: 'RECRUITER', joinedAt: createdAt }];
+    const org = { id: `org-${nextOrg++}`, name: orgName, cacRegistrationNumber: status === 'VERIFIED' ? 'RC100001' : null, sector: 'Telecommunications',
+      verificationStatus: status, createdAt, members };
+    orgs.set(org.id, org);
+  };
+  if (name.startsWith('orgmulti')) { add('North Hub', 'UNVERIFIED', 'OWNER'); add('South Hub', 'PENDING_REVIEW', 'OWNER'); }
+  else if (name.startsWith('orgrecruiter')) {
+    add('Verified Co', 'VERIFIED', 'RECRUITER');
+    const org = mine(account)[0];
+    pledges.set('aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', {
+      id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', ownerUserId: 'u-boss', sponsorName: 'Verified Co',
+      sponsorType: 'ORGANIZATION', organizationId: org.id, status: 'PLEDGED', amountNgn: 900000,
+      invoiceNumber: 'DBI-INV-2026-AAAAAAAA', receiptNumber: null, paymentReference: null, confirmedAt: null,
+      targetState: null, targetLga: null, targetBeneficiaries: 10, sponsorVisibilityEnabled: true,
+      programs: [{ id: PROGRAMS[0].id, slug: PROGRAMS[0].slug, title: PROGRAMS[0].title }],
+    });
+  }
+  else if (name.startsWith('orgverified')) {
+    add('Verified Co', 'VERIFIED', 'OWNER');
+    const org = mine(account)[0];
+    const id = uuid();
+    pledges.set(id, {
+      id, ownerUserId: account.id, sponsorName: 'Verified Co', sponsorType: 'ORGANIZATION', organizationId: org.id,
+      status: 'ACTIVE', amountNgn: 2000000, invoiceNumber: `DBI-INV-2026-${id.replace(/-/g, '')}`,
+      receiptNumber: `DBI-RCT-2026-${id.replace(/-/g, '')}`, paymentReference: 'DBI-PAY-SEED', confirmedAt: now(),
+      targetState: 'Lagos', targetLga: 'Ikeja', targetBeneficiaries: 50, sponsorVisibilityEnabled: true,
+      programs: [{ id: PROGRAMS[0].id, slug: PROGRAMS[0].slug, title: PROGRAMS[0].title }],
+    });
+  }
+}
+const canSeePledge = (account, pledge) => (!pledge.organizationId && pledge.ownerUserId === account.id)
+  || Boolean(pledge.organizationId && billingOrgIds(account).includes(pledge.organizationId));
+const pledgeView = (pledge) => ({
+  id: pledge.id, sponsorName: pledge.sponsorName, sponsorType: pledge.sponsorType, organizationId: pledge.organizationId,
+  status: pledge.status, amountNgn: pledge.amountNgn, invoiceNumber: pledge.invoiceNumber, receiptNumber: pledge.receiptNumber,
+  paymentReference: pledge.paymentReference, confirmedAt: pledge.confirmedAt, targetState: pledge.targetState, targetLga: pledge.targetLga,
+  targetBeneficiaries: pledge.targetBeneficiaries, sponsorVisibilityEnabled: pledge.sponsorVisibilityEnabled, programs: pledge.programs,
+});
 
 const skillView = (t, extra = {}) => ({ id: uuid(), skillId: t.id, skillSlug: t.slug, skillName: t.name, domainName: t.domainName, safetyCritical: false,
   evidenceTier: 'DECLARED', confidence: 'INSUFFICIENT_EVIDENCE', proficiency: null, selfRating: null, verificationSource: 'NONE', verifiedLabel: null, evidenceNote: null, ...extra });
@@ -112,6 +165,9 @@ function route(method, path, body, request) {
 
   // Public reads.
   if (path === '/programs' && method === 'GET') return [200, { total: PROGRAMS.length, programs: PROGRAMS }];
+  if (path === '/opportunities' && method === 'GET') {
+    return [200, { total: OPPORTUNITIES.length, items: OPPORTUNITIES }];
+  }
   if (path === '/taxonomy/skills' && method === 'GET') return [200, { version: 'v1', skills: TAXONOMY }];
   const publicMatch = path.match(/^\/passport\/public\/([^/]+)$/);
   if (publicMatch && method === 'GET') {
@@ -169,6 +225,34 @@ function route(method, path, body, request) {
   }
 
   if (path === '/users/me' && method === 'GET') return [200, me(account)];
+  if (path === '/talent/profile/me/entries' && method === 'GET') return [200, account.entries];
+  if (path === '/talent/profile/me/entries' && method === 'POST') {
+    if (!['QUALIFICATION', 'CERTIFICATION', 'EXPERIENCE'].includes(input.kind)) return [400, { message: 'kind must be one of the following values: QUALIFICATION, CERTIFICATION, EXPERIENCE' }];
+    if (String(input.title ?? '').trim().length < 2) return [400, { message: 'Title is required' }];
+    const item = {
+      id: uuid(), kind: input.kind, title: String(input.title).trim(),
+      organization: String(input.organization ?? '').trim() || null,
+      description: String(input.description ?? '').trim() || null, createdAt: now(),
+    };
+    account.entries.unshift(item);
+    return [201, item];
+  }
+  const entryMatch = path.match(/^\/talent\/profile\/me\/entries\/([^/]+)$/);
+  if (entryMatch && method === 'PATCH') {
+    const item = account.entries.find((entry) => entry.id === decodeURIComponent(entryMatch[1]));
+    if (!item) return [404, { message: 'Private profile entry not found' }];
+    if (['QUALIFICATION', 'CERTIFICATION', 'EXPERIENCE'].includes(input.kind)) item.kind = input.kind;
+    if (typeof input.title === 'string') item.title = input.title.trim();
+    if (input.organization !== undefined) item.organization = String(input.organization ?? '').trim() || null;
+    if (input.description !== undefined) item.description = String(input.description ?? '').trim() || null;
+    return [200, item];
+  }
+  if (entryMatch && method === 'DELETE') {
+    const id = decodeURIComponent(entryMatch[1]);
+    if (!account.entries.some((entry) => entry.id === id)) return [404, { message: 'Private profile entry not found' }];
+    account.entries = account.entries.filter((entry) => entry.id !== id);
+    return [200, { id, deleted: true }];
+  }
 
   // Courses
   if (path === '/talent/courses/me' && method === 'GET') {
@@ -184,6 +268,45 @@ function route(method, path, body, request) {
     if (!PROGRAMS.some((p) => p.cohorts.some((c) => c.id === id))) return [404, { message: 'Cohort not found' }];
     if (!account.enrolled.includes(id)) account.enrolled.push(id);
     return [200, { id: `e-${id}`, cohortId: id, userId: account.id, status: 'PENDING_APPROVAL' }];
+  }
+  const withdrawEnrol = path.match(/^\/talent\/courses\/enrollment-requests\/([^/]+)\/withdraw$/);
+  if (withdrawEnrol && method === 'PATCH') {
+    const enrollmentId = decodeURIComponent(withdrawEnrol[1]);
+    const cohortId = enrollmentId.replace(/^e-/, '');
+    account.enrolled = account.enrolled.filter((id) => id !== cohortId);
+    return [200, { id: enrollmentId, status: 'WITHDRAWN' }];
+  }
+  if (path === '/users/me/notifications' && method === 'GET') return [200, []];
+  if (path === '/opportunities/applications/me' && method === 'GET') return [200, account.applications];
+  const apply = path.match(/^\/opportunities\/([^/]+)\/apply$/);
+  if (apply && method === 'POST') {
+    if (input.disclosureConsent !== true) return [400, { message: 'Explicit disclosureConsent is required before applying' }];
+    const opportunityId = decodeURIComponent(apply[1]);
+    if (!OPPORTUNITIES.some((item) => item.id === opportunityId)) return [404, { message: 'Opportunity not found' }];
+    if (account.applications.some((item) => item.opportunityId === opportunityId && !['REJECTED', 'WITHDRAWN'].includes(item.status))) {
+      return [409, { message: 'You have already applied to this opportunity' }];
+    }
+    const application = {
+      id: uuid(), opportunityId, status: 'SUBMITTED', attempt: account.applications.filter((item) => item.opportunityId === opportunityId).length + 1,
+      response: null, applicantReply: null, appliedAt: now(),
+    };
+    account.applications.unshift(application);
+    return [200, { application, feeChargedNgn: 0 }];
+  }
+  const applicationAction = path.match(/^\/opportunities\/applications\/me\/([^/]+)\/(withdraw|reply)$/);
+  if (applicationAction && method === 'PATCH') {
+    const application = account.applications.find((item) => item.id === decodeURIComponent(applicationAction[1]));
+    if (!application) return [404, { message: 'Application not found' }];
+    if (applicationAction[2] === 'withdraw') {
+      if (['ACCEPTED', 'REJECTED', 'WITHDRAWN'].includes(application.status)) return [409, { message: 'This application cannot be updated' }];
+      application.status = 'WITHDRAWN';
+      return [200, { id: application.id, status: 'WITHDRAWN' }];
+    }
+    if (application.status !== 'ADDITIONAL_INFORMATION_REQUIRED') return [409, { message: 'This application cannot be updated' }];
+    if (!String(input.reply ?? '').trim()) return [400, { message: 'A reply is required' }];
+    application.status = 'UNDER_REVIEW';
+    application.applicantReply = String(input.reply).trim();
+    return [200, { id: application.id, status: 'UNDER_REVIEW' }];
   }
 
   // Passport, skills and certificates
@@ -223,9 +346,16 @@ function route(method, path, body, request) {
     if (input.objectKey && uploads.get(input.objectKey)?.sha256 !== input.documentSha256) return [400, { message: 'The uploaded file does not match its fingerprint' }];
     const item = { id: uuid(), userId: account.id, title: input.title, qualificationCode: input.qualificationCode ?? null, issuer: input.issuer, documentName: input.documentName,
       documentSha256: input.documentSha256, objectKey: input.objectKey ?? null, issueDate: input.issueDate ?? null, expiryDate: null, mappedSkillIds: ids, rplRequested: true,
-      rplStatus: 'PENDING', decidedByUserId: null, decisionReason: null, decidedAt: null, notes: null, createdAt: now(), updatedAt: now() };
+      rplStatus: 'PENDING', publicVisible: false, decidedByUserId: null, decisionReason: null, decidedAt: null, notes: null, createdAt: now(), updatedAt: now() };
     account.credentials.unshift(item);
     return [201, item];
+  }
+  const credVis = path.match(/^\/passport\/credentials\/([^/]+)\/visibility$/);
+  if (credVis && method === 'PATCH') {
+    const item = account.credentials.find((c) => c.id === decodeURIComponent(credVis[1]));
+    if (!item || (input.publicVisible && item.rplStatus !== 'APPROVED')) return [404, { message: 'Eligible credential not found' }];
+    item.publicVisible = Boolean(input.publicVisible);
+    return [200, { id: item.id, publicVisible: item.publicVisible }];
   }
   const credDel = path.match(/^\/passport\/credentials\/([^/]+)$/);
   if (credDel && method === 'DELETE') {
@@ -270,7 +400,10 @@ function route(method, path, body, request) {
     return [200, me(account)];
   }
 
-  if (path === '/organizations' && method === 'GET') return [200, mine(account).map((org) => orgView(org, account))];
+  if (path === '/organizations' && method === 'GET') {
+    seedPartnerOrgs(account);
+    return [200, mine(account).map((org) => orgView(org, account))];
+  }
   if (path === '/organizations' && method === 'POST') {
     if (input.name === 'Reject Me Ltd') return [400, { message: 'name is not allowed' }];
     const now = new Date().toISOString();
@@ -309,6 +442,57 @@ function route(method, path, body, request) {
       return [200, { removed: true }];
     }
   }
+
+  if (path === '/sponsorships/me' && method === 'GET') {
+    return [200, [...pledges.values()].filter((pledge) => canSeePledge(account, pledge)).map(pledgeView)];
+  }
+  if (path === '/sponsorships' && method === 'POST') {
+    const programIds = Array.isArray(input.programIds) ? input.programIds : [];
+    const linked = PROGRAMS.filter((program) => programIds.includes(program.id)).map((program) => ({ id: program.id, slug: program.slug, title: program.title }));
+    if (!linked.length) return [400, { message: 'Choose at least one programme.' }];
+    const sponsorType = input.sponsorType === 'ORGANIZATION' ? 'ORGANIZATION' : 'INDIVIDUAL';
+    if (sponsorType === 'ORGANIZATION') {
+      const orgId = String(input.organizationId ?? '');
+      if (!billingOrgIds(account).includes(orgId)) return [403, { message: 'You do not have access to this sponsorship' }];
+    }
+    const amountNgn = Number(input.amountNgn);
+    if (!Number.isFinite(amountNgn) || amountNgn < 1000) return [400, { message: 'Enter an amount of at least NGN 1,000.' }];
+    const id = uuid();
+    const pledge = {
+      id, ownerUserId: account.id, sponsorName: String(input.sponsorName ?? '').trim() || account.email, sponsorType,
+      organizationId: sponsorType === 'ORGANIZATION' ? input.organizationId : null, status: 'PLEDGED', amountNgn,
+      invoiceNumber: `DBI-INV-2026-${id.replace(/-/g, '')}`, receiptNumber: null, paymentReference: null, confirmedAt: null,
+      targetState: input.targetState ?? null, targetLga: input.targetLga ?? null, targetBeneficiaries: Number(input.targetBeneficiaries) || 1,
+      sponsorVisibilityEnabled: input.sponsorVisibilityEnabled !== false, programs: linked,
+    };
+    pledges.set(id, pledge);
+    return [201, pledgeView(pledge)];
+  }
+  const billing = path.match(/^\/sponsorships\/([^/]+)\/(invoice|impact-report|visibility)$/);
+  if (billing) {
+    const pledge = pledges.get(decodeURIComponent(billing[1]));
+    if (!pledge) return [404, { message: 'Sponsorship not found' }];
+    if (!canSeePledge(account, pledge)) return [403, { message: 'You do not have access to this sponsorship' }];
+    if (billing[2] === 'visibility' && method === 'PATCH') {
+      pledge.sponsorVisibilityEnabled = Boolean(input.sponsorVisibilityEnabled);
+      return [200, { sponsorVisibilityEnabled: pledge.sponsorVisibilityEnabled }];
+    }
+    if (billing[2] === 'invoice' && method === 'GET') {
+      const document = { id: pledge.id, sponsorName: pledge.sponsorName, amountNgn: pledge.amountNgn, currency: 'NGN', status: pledge.status,
+        invoiceNumber: pledge.invoiceNumber, receiptNumber: pledge.receiptNumber };
+      if (pledge.status === 'PLEDGED' && pledge.invoiceNumber) {
+        return [200, { ...document, documentType: 'INVOICE', issuedAt: now(), paymentInstructions: 'Contact DBI for payment instructions.' }];
+      }
+      if (['ACTIVE', 'COMPLETED'].includes(pledge.status) && pledge.receiptNumber) {
+        return [200, { ...document, documentType: 'RECEIPT', issuedAt: pledge.confirmedAt, confirmedAt: pledge.confirmedAt, paymentReference: pledge.paymentReference }];
+      }
+      return [404, { message: 'No billing document is available for this sponsorship' }];
+    }
+    if (billing[2] === 'impact-report' && method === 'GET') {
+      return [200, { ...pledgeView(pledge), metrics: { enrolledCount: null, completedCount: null, ageBandBreakdown: {} } }];
+    }
+  }
+
   return [404, { message: `Cannot ${method} ${path}` }];
 }
 

@@ -14,7 +14,7 @@ export function enrolment(result: ApiResult<MyCourses>): { cohorts: string[]; pr
   const taken = result.ok ? result.data.coursesTaken : [];
   const requests = result.ok ? result.data.enrollmentRequests ?? [] : [];
   return {
-    cohorts: taken.map((t) => t.cohort.id),
+    cohorts: [...requests.map((r) => r.cohortId), ...taken.map((t) => t.cohort.id)],
     programs: taken.map((t) => t.program.id),
     details: Object.fromEntries([...requests.map((r) => [r.cohortId, r]), ...taken.map((t) => [t.cohort.id, t])]),
   };

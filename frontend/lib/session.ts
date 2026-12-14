@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { api, type Organization, type Tokens } from './api';
+import { type Tokens } from './api';
 import { ACCESS_COOKIE, isExpired, readClaims, type AccessClaims } from './rules';
 
 // Tokens live only in httpOnly cookies; page JavaScript never sees them.
@@ -93,7 +93,5 @@ export async function requireSession(here: string): Promise<Session> {
 
 /** Where a signed-in person belongs when no destination was requested. */
 export async function homeFor(session: Session): Promise<string> {
-  if (session.accountType === 'TALENT') return '/talent';
-  const orgs = await api<Organization[]>('/organizations', { method: 'GET', token: session.accessToken });
-  return orgs.ok && orgs.data.length > 0 ? '/organization' : '/onboarding/organization';
+  return session.accountType === 'TALENT' ? '/talent' : '/organization';
 }

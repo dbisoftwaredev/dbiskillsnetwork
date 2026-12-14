@@ -131,7 +131,7 @@ export type PassportSkillView = {
 export type CredentialItem = {
   id: string; title: string; qualificationCode: string | null; issuer: string; documentName: string;
   issueDate: string | null; expiryDate: string | null; mappedSkillIds: string[];
-  rplStatus: RplStatus; decisionReason: string | null; createdAt: string;
+  rplStatus: RplStatus; decisionReason: string | null; createdAt: string; publicVisible?: boolean;
 };
 export type MyPassport = {
   handle: string; displayName: string | null; headline: string | null; location: string | null; targetOccupation: string | null;

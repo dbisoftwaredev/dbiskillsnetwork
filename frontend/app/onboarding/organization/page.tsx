@@ -17,10 +17,11 @@ export default async function OrganizationOnboarding() {
   return (
     <AuthShell panel="organization" top={<span className="ui-muted">{session.email}</span>}>
       <Stepper steps={['Account', 'Workspace', 'Verification']} current={1} />
-      <Heading eyebrow="Set up" title="Tell us about your" accent="organization.">
-        This creates your workspace. You’ll be its owner and can invite your team afterwards.
+      <Heading eyebrow="Optional" title="Add organization" accent="details.">
+        This is optional. Individual sponsors can fund programmes without a company record. If you add an organization, you’ll be its owner and can invite your team afterwards.
       </Heading>
       <CreateOrganizationForm />
+      <p className="ui-muted ui-center"><a href="/organization">Skip for now — open Partner Workspace</a></p>
       <p className="ui-muted ui-center">Invited by a colleague? Open the link in their invitation email instead.</p>
     </AuthShell>
   );
