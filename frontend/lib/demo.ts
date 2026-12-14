@@ -30,6 +30,7 @@ type DemoAccount = {
   passport: { handle: string; visibility: Visibility; skills: PassportSkillView[]; credentials: CredentialItem[] };
   enrolled: string[];
   applications: { id: string; opportunityId: string; status: string; attempt: number; response: string | null; applicantReply: string | null; appliedAt: string }[];
+  entries: { id: string; kind: 'QUALIFICATION' | 'CERTIFICATION' | 'EXPERIENCE'; title: string; organization: string | null; description: string | null; createdAt: string }[];
 };
 
 const PERSONAL = ['firstName', 'otherNames', 'surname', 'dateOfBirth', 'gender', 'maritalStatus', 'stateOfOrigin', 'lgaOfOrigin', 'stateOfResidence'] as const;
@@ -53,7 +54,7 @@ export function demoTokens(email: string, accountType?: AccountType) {
       profile: { displayName: null, location: null },
       onboarding: { primaryGoal: null, persona: null, targetOccupation: null, step: 'GOAL', completedAt: null },
       passport: { handle: `${email.split('@')[0].toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 24)}-${Math.random().toString(36).slice(2, 6)}`, visibility: 'PUBLIC', skills: [], credentials: [] },
-      enrolled: [], applications: [],
+      enrolled: [], applications: [], entries: [],
     });
   }
   const account = store.accounts.get(email)!;
@@ -74,7 +75,7 @@ const ok = (data: unknown = {}, status = 200): Result => ({ ok: true, status, da
 const fail = (status: number, message: string): Result => ({ ok: false, status, message });
 
 function me(account: DemoAccount) {
-  const { passport: _passport, enrolled: _enrolled, applications: _applications, ...rest } = account;
+  const { passport: _passport, enrolled: _enrolled, applications: _applications, entries: _entries, ...rest } = account;
   const memberships = [...store.orgs.values()].flatMap((org) => org.members.filter((m) => m.userId === account.id)
     .map((m) => ({ organizationId: org.id, name: org.name, verificationStatus: org.verificationStatus, role: m.role })));
   const complete = Boolean((account.profile.displayName || account.profile.firstName) && account.onboarding.primaryGoal && account.onboarding.targetOccupation);
@@ -239,6 +240,40 @@ export function demoResponse(path: string, method: string, body: unknown, token:
     return ok({ id: enrollmentId, status: 'WITHDRAWN' });
   }
   if (path === '/users/me/notifications' && method === 'GET') return ok([]);
+  account.entries ??= [];
+  if (path === '/talent/profile/me/entries' && method === 'GET') return ok(account.entries);
+  if (path === '/talent/profile/me/entries' && method === 'POST') {
+    const kind = String(input.kind ?? '');
+    if (!['QUALIFICATION', 'CERTIFICATION', 'EXPERIENCE'].includes(kind)) return fail(400, 'kind must be one of the following values: QUALIFICATION, CERTIFICATION, EXPERIENCE');
+    const title = String(input.title ?? '').trim();
+    if (title.length < 2) return fail(400, 'Title is required');
+    const item = {
+      id: `60000000-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, '0')}`,
+      kind: kind as 'QUALIFICATION' | 'CERTIFICATION' | 'EXPERIENCE', title,
+      organization: String(input.organization ?? '').trim() || null,
+      description: String(input.description ?? '').trim() || null, createdAt: now,
+    };
+    account.entries.unshift(item);
+    return ok(item, 201);
+  }
+  const entryMatch = path.match(/^\/talent\/profile\/me\/entries\/([^/]+)$/);
+  if (entryMatch && method === 'PATCH') {
+    const item = account.entries.find((entry) => entry.id === decodeURIComponent(entryMatch[1]));
+    if (!item) return fail(404, 'Private profile entry not found');
+    if (typeof input.kind === 'string' && ['QUALIFICATION', 'CERTIFICATION', 'EXPERIENCE'].includes(input.kind)) {
+      item.kind = input.kind as 'QUALIFICATION' | 'CERTIFICATION' | 'EXPERIENCE';
+    }
+    if (typeof input.title === 'string') item.title = input.title.trim();
+    if (typeof input.organization === 'string') item.organization = input.organization.trim() || null;
+    if (typeof input.description === 'string') item.description = input.description.trim() || null;
+    return ok(item);
+  }
+  if (entryMatch && method === 'DELETE') {
+    const id = decodeURIComponent(entryMatch[1]);
+    if (!account.entries.some((entry) => entry.id === id)) return fail(404, 'Private profile entry not found');
+    account.entries = account.entries.filter((entry) => entry.id !== id);
+    return ok({ id, deleted: true });
+  }
   account.applications ??= [];
   if (path === '/opportunities/applications/me' && method === 'GET') return ok(account.applications);
   const applyMatch = path.match(/^\/opportunities\/([^/]+)\/apply$/);

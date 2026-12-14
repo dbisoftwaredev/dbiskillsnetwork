@@ -66,7 +66,7 @@ function user(email) {
       onboarding: ready
         ? { primaryGoal: 'FIND_JOB', persona: null, targetOccupation: 'Data Analyst', step: 'SKILLS', completedAt: null }
         : { primaryGoal: null, persona: null, targetOccupation: null, step: 'GOAL', completedAt: null },
-      handle: `${local(email).replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`, visibility: 'PUBLIC', skills: [], credentials: [], enrolled: [], applications: [],
+      handle: `${local(email).replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`, visibility: 'PUBLIC', skills: [], credentials: [], enrolled: [], applications: [], entries: [],
     });
   }
   return users.get(email);
@@ -225,6 +225,34 @@ function route(method, path, body, request) {
   }
 
   if (path === '/users/me' && method === 'GET') return [200, me(account)];
+  if (path === '/talent/profile/me/entries' && method === 'GET') return [200, account.entries];
+  if (path === '/talent/profile/me/entries' && method === 'POST') {
+    if (!['QUALIFICATION', 'CERTIFICATION', 'EXPERIENCE'].includes(input.kind)) return [400, { message: 'kind must be one of the following values: QUALIFICATION, CERTIFICATION, EXPERIENCE' }];
+    if (String(input.title ?? '').trim().length < 2) return [400, { message: 'Title is required' }];
+    const item = {
+      id: uuid(), kind: input.kind, title: String(input.title).trim(),
+      organization: String(input.organization ?? '').trim() || null,
+      description: String(input.description ?? '').trim() || null, createdAt: now(),
+    };
+    account.entries.unshift(item);
+    return [201, item];
+  }
+  const entryMatch = path.match(/^\/talent\/profile\/me\/entries\/([^/]+)$/);
+  if (entryMatch && method === 'PATCH') {
+    const item = account.entries.find((entry) => entry.id === decodeURIComponent(entryMatch[1]));
+    if (!item) return [404, { message: 'Private profile entry not found' }];
+    if (['QUALIFICATION', 'CERTIFICATION', 'EXPERIENCE'].includes(input.kind)) item.kind = input.kind;
+    if (typeof input.title === 'string') item.title = input.title.trim();
+    if (input.organization !== undefined) item.organization = String(input.organization ?? '').trim() || null;
+    if (input.description !== undefined) item.description = String(input.description ?? '').trim() || null;
+    return [200, item];
+  }
+  if (entryMatch && method === 'DELETE') {
+    const id = decodeURIComponent(entryMatch[1]);
+    if (!account.entries.some((entry) => entry.id === id)) return [404, { message: 'Private profile entry not found' }];
+    account.entries = account.entries.filter((entry) => entry.id !== id);
+    return [200, { id, deleted: true }];
+  }
 
   // Courses
   if (path === '/talent/courses/me' && method === 'GET') {

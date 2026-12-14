@@ -7,6 +7,7 @@ require('ts-node').register({ skipProject: true, transpileOnly: true, compilerOp
 
 const { formatNgn, asSponsorshipList, filterSponsorships, SPONSORSHIP_STATUS_LABELS } = require('../lib/sponsorships.ts');
 const { asOpportunityList, canApply, canWithdraw } = require('../lib/opportunities.ts');
+const { asEntryList } = require('../lib/entries.ts');
 const { withOrg } = require('../lib/partner.ts');
 const { canPledgeForOrganization } = require('../lib/rules.ts');
 
@@ -36,6 +37,11 @@ test('sponsorship list filters default to the selected organization', () => {
   assert.deepEqual(filterSponsorships(items, undefined, 'org-north').map((item) => item.id), ['n']);
   assert.deepEqual(filterSponsorships(items, 'all', 'org-north').map((item) => item.id), ['p', 'n', 's']);
   assert.deepEqual(filterSponsorships(items, 'personal').map((item) => item.id), ['p']);
+});
+
+test('private profile entries unwrap an array or an items wrapper', () => {
+  assert.equal(asEntryList([{ id: '1' }]).length, 1);
+  assert.equal(asEntryList({ items: [{ id: '1' }, { id: '2' }] }).length, 2);
 });
 
 test('opportunity lists unwrap items and gate apply or withdraw', () => {

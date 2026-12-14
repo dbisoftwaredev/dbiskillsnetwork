@@ -791,6 +791,37 @@ test.describe('talent workspace reads and writes the API', () => {
     await visitor.close();
   });
 
+  test('private profile entries stay off the public passport', async ({ page, browser }) => {
+    const email = address('ready');
+    await signIn(page, email, '/talent/credentials');
+    await expect(page.getByRole('heading', { name: 'Private profile' })).toBeVisible();
+    await page.getByRole('button', { name: 'Add private entry' }).click();
+    await page.getByLabel('Type').selectOption({ label: 'Experience' });
+    await page.getByLabel('Title', { exact: true }).fill('NOC intern');
+    await page.getByLabel('Organisation (optional)').fill('MTN');
+    const [saved] = await Promise.all([
+      reply(page, 'POST', '/talent/profile/me/entries'),
+      page.getByRole('button', { name: 'Save entry' }).click(),
+    ]);
+    expect(saved.status()).toBe(201);
+    expect(saved.request().postDataJSON()).toEqual({ kind: 'EXPERIENCE', title: 'NOC intern', organization: 'MTN' });
+    const entryId = (await saved.json()).id;
+    await expect(page.getByRole('button', { name: 'Remove NOC intern' })).toBeVisible();
+
+    const handle = email.split('@')[0].replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+    const visitor = await browser.newPage();
+    await visitor.goto(`/league/${handle}`);
+    await expect(visitor.getByText('NOC intern')).toHaveCount(0);
+    await visitor.close();
+
+    const [removed] = await Promise.all([
+      reply(page, 'DELETE', `/talent/profile/me/entries/${entryId}`),
+      page.getByRole('button', { name: 'Remove NOC intern' }).click(),
+    ]);
+    expect(removed.status()).toBe(200);
+    await expect(page.getByRole('button', { name: 'Remove NOC intern' })).toHaveCount(0);
+  });
+
   test('without object storage the certificate is still sent, with its fingerprint and no file key', async ({ page }) => {
     await signIn(page, address('nostore-ready'), '/talent/credentials#add');
     await page.getByRole('radio', { name: 'Certification' }).check();
