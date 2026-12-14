@@ -82,7 +82,7 @@ export type Claim = {
   /** The API id; `source` says which endpoint deletes it. */
   id: string; source: 'skill' | 'credential';
   type: ClaimType; title: string; issuer: string; year: string; status: ClaimStatus;
-  verifiedBy?: string; note?: string;
+  verifiedBy?: string; note?: string; publicVisible?: boolean;
 };
 
 export const CLAIM_TYPES: Record<ClaimType, { label: string; plural: string }> = {
@@ -110,7 +110,7 @@ export function credentialClaim(item: CredentialItem): Claim {
   const status: ClaimStatus = item.rplStatus === 'APPROVED' ? 'VERIFIED' : item.rplStatus === 'PENDING' ? 'IN_REVIEW' : 'UNVERIFIED';
   return {
     id: item.id, source: 'credential', type: 'CERTIFICATION', title: item.title, issuer: item.issuer, year: year(item.issueDate), status,
-    verifiedBy: status === 'VERIFIED' ? 'DBI review' : undefined,
+    verifiedBy: status === 'VERIFIED' ? 'DBI review' : undefined, publicVisible: item.publicVisible,
     note: item.rplStatus === 'REJECTED' ? `Not accepted${item.decisionReason ? `: ${item.decisionReason}` : '.'} You can remove it and upload another.` : undefined,
   };
 }

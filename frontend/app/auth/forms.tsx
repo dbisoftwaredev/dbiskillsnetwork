@@ -134,11 +134,11 @@ export function AccountTypeForm({ setupToken }: { setupToken?: string }) {
         <legend>How will you use Digital Stem League?</legend>
         <label className="ui-choice">
           <input type="radio" name="accountType" value="TALENT" defaultChecked />
-          <span className="ui-choice-text"><strong>As an individual</strong><span>Build my skills and career</span></span>
+          <span className="ui-choice-text"><strong>Learner</strong><span>Build my skills and career</span></span>
         </label>
         <label className="ui-choice">
           <input type="radio" name="accountType" value="ORGANIZATION_REPRESENTATIVE" />
-          <span className="ui-choice-text"><strong>For an organization</strong><span>Hire or develop talent</span></span>
+          <span className="ui-choice-text"><strong>Partner (Individual Sponsor or Organization)</strong><span>Fund training programmes as an individual or organization</span></span>
         </label>
         {f.accountType ? <p className="ui-error" id="account-type-error">{f.accountType}</p> : null}
       </fieldset>

@@ -121,6 +121,11 @@ export function canManageRole(actor: OrganizationRole | undefined, target: Organ
   return false;
 }
 
+/** Organization owners and admins may pledge on behalf of that organization. */
+export function canPledgeForOrganization(role: OrganizationRole | undefined): boolean {
+  return role === 'OWNER' || role === 'ADMIN';
+}
+
 export const ROLE_LABELS: Record<OrganizationRole, string> = { OWNER: 'Owner', ADMIN: 'Admin', RECRUITER: 'Recruiter', REVIEWER: 'Reviewer' };
 
 export const VERIFICATION_LABELS = {

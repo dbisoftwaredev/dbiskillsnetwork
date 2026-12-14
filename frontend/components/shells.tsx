@@ -101,7 +101,7 @@ const TALENT_NAV: { label: string; icon: NavIcon; href?: string }[] = [
   { label: 'Courses', icon: 'learn', href: '/talent/courses' },
   { label: 'Credentials', icon: 'skills', href: '/talent/credentials' },
   { label: 'Profile', icon: 'passport', href: '/talent/profile' },
-  { label: 'Opportunities', icon: 'jobs' },
+  { label: 'Opportunities', icon: 'jobs', href: '/talent/opportunities' },
 ];
 
 /** Talent workspace: sidebar on desktop, top bar with scrollable sections on mobile.

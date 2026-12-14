@@ -16,20 +16,30 @@ type Role = 'OWNER' | 'ADMIN' | 'RECRUITER' | 'REVIEWER';
 export { DEMO_ENABLED, isDemoPath } from './demo-gate';
 
 type DemoOrg = { id: string; name: string; cacRegistrationNumber: string | null; sector: string | null; verificationStatus: 'UNVERIFIED' | 'PENDING_REVIEW' | 'VERIFIED' | 'REJECTED'; createdAt: string; members: { userId: string; email: string; role: Role; joinedAt: string }[] };
+type DemoPledge = {
+  id: string; ownerUserId: string; sponsorName: string; sponsorType: 'INDIVIDUAL' | 'ORGANIZATION';
+  organizationId: string | null; status: 'PLEDGED' | 'ACTIVE' | 'COMPLETED'; amountNgn: number;
+  invoiceNumber: string | null; receiptNumber: string | null; paymentReference: string | null;
+  confirmedAt: string | null; targetState: string | null; targetLga: string | null; targetBeneficiaries: number;
+  sponsorVisibilityEnabled: boolean; createdAt: string; programs: { id: string; slug: string; title: string }[];
+};
 type DemoAccount = {
   id: string; email: string; accountType: AccountType; mfaEnabled: boolean; createdAt: string;
   profile: { displayName: string | null; location: string | null } & Partial<Record<(typeof PERSONAL)[number], string | null>>;
   onboarding: { primaryGoal: string | null; persona: string | null; targetOccupation: string | null; step: string; completedAt: string | null };
   passport: { handle: string; visibility: Visibility; skills: PassportSkillView[]; credentials: CredentialItem[] };
   enrolled: string[];
+  applications: { id: string; opportunityId: string; status: string; attempt: number; response: string | null; applicantReply: string | null; appliedAt: string }[];
+  entries: { id: string; kind: 'QUALIFICATION' | 'CERTIFICATION' | 'EXPERIENCE'; title: string; organization: string | null; description: string | null; createdAt: string }[];
 };
 
 const PERSONAL = ['firstName', 'otherNames', 'surname', 'dateOfBirth', 'gender', 'maritalStatus', 'stateOfOrigin', 'lgaOfOrigin', 'stateOfResidence'] as const;
 
 // Survives dev hot reloads; resets when the dev server restarts.
-type DemoStore = { accounts: Map<string, DemoAccount>; orgs: Map<string, DemoOrg> };
+type DemoStore = { accounts: Map<string, DemoAccount>; orgs: Map<string, DemoOrg>; pledges: Map<string, DemoPledge> };
 const holder = globalThis as { __dbiDemo?: DemoStore };
-const store: DemoStore = holder.__dbiDemo ?? (holder.__dbiDemo = { accounts: new Map(), orgs: new Map() });
+const store: DemoStore = holder.__dbiDemo ?? (holder.__dbiDemo = { accounts: new Map(), orgs: new Map(), pledges: new Map() });
+if (!store.pledges) store.pledges = new Map();
 
 const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
 const idFor = (email: string) => `demo-${Buffer.from(email).toString('hex').slice(0, 24)}`;
@@ -44,7 +54,7 @@ export function demoTokens(email: string, accountType?: AccountType) {
       profile: { displayName: null, location: null },
       onboarding: { primaryGoal: null, persona: null, targetOccupation: null, step: 'GOAL', completedAt: null },
       passport: { handle: `${email.split('@')[0].toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 24)}-${Math.random().toString(36).slice(2, 6)}`, visibility: 'PUBLIC', skills: [], credentials: [] },
-      enrolled: [],
+      enrolled: [], applications: [], entries: [],
     });
   }
   const account = store.accounts.get(email)!;
@@ -65,7 +75,7 @@ const ok = (data: unknown = {}, status = 200): Result => ({ ok: true, status, da
 const fail = (status: number, message: string): Result => ({ ok: false, status, message });
 
 function me(account: DemoAccount) {
-  const { passport: _passport, enrolled: _enrolled, ...rest } = account;
+  const { passport: _passport, enrolled: _enrolled, applications: _applications, entries: _entries, ...rest } = account;
   const memberships = [...store.orgs.values()].flatMap((org) => org.members.filter((m) => m.userId === account.id)
     .map((m) => ({ organizationId: org.id, name: org.name, verificationStatus: org.verificationStatus, role: m.role })));
   const complete = Boolean((account.profile.displayName || account.profile.firstName) && account.onboarding.primaryGoal && account.onboarding.targetOccupation);
@@ -103,6 +113,15 @@ export function demoResponse(path: string, method: string, body: unknown, token:
       skills: owner.passport.skills.map(({ id: _id, selfRating: _s, evidenceNote: _e, ...rest }) => rest) });
   }
   if (path === '/programs' && method === 'GET') return ok({ total: PROGRAMS.length, programs: PROGRAMS });
+  if (path === '/opportunities' && method === 'GET') {
+    return ok({ total: 1, items: [{
+      id: '55555555-5555-4555-8555-555555555551', title: 'Junior Fibre Technician',
+      description: 'Field splicing and OTDR support in Lagos.', type: 'JOB', state: 'Lagos', lga: 'Ikeja', remote: false,
+      eligibility: 'Fibre course or equivalent.', allowReapplication: false,
+      organization: { id: 'org-demo', name: 'Demo Fibre', verificationStatus: 'VERIFIED' },
+      categories: [{ id: 'cat-fibre', slug: 'fibre-optics-transmission', name: 'Fibre Optics & Transmission', sector: 'TELECOMMS' }],
+    }] });
+  }
   if (path.startsWith('/taxonomy/skills')) return ok({ version: 'v1', skills: TAXONOMY });
 
   if (path === '/locations/states' && method === 'GET') {
@@ -115,7 +134,7 @@ export function demoResponse(path: string, method: string, body: unknown, token:
 
   if (path === '/auth/complete-account-setup') {
     const type = input.accountType;
-    if (type !== 'TALENT' && type !== 'ORGANIZATION_REPRESENTATIVE') return fail(400, 'Choose individual or organization to continue.');
+    if (type !== 'TALENT' && type !== 'ORGANIZATION_REPRESENTATIVE') return fail(400, 'Choose Learner or Partner to continue.');
     return ok(demoTokens(account.email, type));
   }
 
@@ -174,9 +193,16 @@ export function demoResponse(path: string, method: string, body: unknown, token:
     if (!/^[a-f0-9]{64}$/.test(String(input.documentSha256))) return fail(400, 'documentSha256 must match /^[a-f0-9]{64}$/ regular expression');
     const item: CredentialItem = { id: `30000000-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, '0')}`, title: String(input.title ?? '').trim(),
       qualificationCode: (input.qualificationCode as string) || null, issuer: String(input.issuer ?? '').trim(), documentName: String(input.documentName ?? ''),
-      issueDate: (input.issueDate as string) || null, expiryDate: null, mappedSkillIds: ids, rplStatus: 'PENDING', decisionReason: null, createdAt: now };
+      issueDate: (input.issueDate as string) || null, expiryDate: null, mappedSkillIds: ids, rplStatus: 'PENDING', decisionReason: null, createdAt: now, publicVisible: false };
     account.passport.credentials.unshift(item);
     return ok(item, 201);
+  }
+  const credentialVis = path.match(/^\/passport\/credentials\/([^/]+)\/visibility$/);
+  if (credentialVis && method === 'PATCH') {
+    const item = account.passport.credentials.find((c) => c.id === decodeURIComponent(credentialVis[1]));
+    if (!item || (input.publicVisible && item.rplStatus !== 'APPROVED')) return fail(404, 'Eligible credential not found');
+    item.publicVisible = Boolean(input.publicVisible);
+    return ok({ id: item.id, publicVisible: item.publicVisible });
   }
   const credentialMatch = path.match(/^\/passport\/credentials\/([^/]+)$/);
   if (credentialMatch && method === 'DELETE') {
@@ -192,10 +218,9 @@ export function demoResponse(path: string, method: string, body: unknown, token:
   if (path === '/talent/courses/me' && method === 'GET') {
     const cohorts = PROGRAMS.flatMap((p) => p.cohorts.map((c) => ({ program: p, cohort: c })));
     return ok({
-      coursesTaken: cohorts.filter(({ cohort }) => account.enrolled.includes(cohort.id)).map(({ program, cohort }) => ({
-        enrollmentId: `enr-${cohort.id}`, status: 'ENROLLED', enrolledAt: now, completedAt: null,
-        cohort: { id: cohort.id, title: cohort.title, status: cohort.status, startDate: cohort.startDate, endDate: cohort.endDate, state: cohort.state, lga: cohort.lga, venue: cohort.venue },
-        program: { id: program.id, title: program.title }, sponsor: null,
+      coursesTaken: [],
+      enrollmentRequests: cohorts.filter(({ cohort }) => account.enrolled.includes(cohort.id)).map(({ program, cohort }) => ({
+        id: `enr-${cohort.id}`, status: 'PENDING_APPROVAL', cohortId: cohort.id, cohortTitle: cohort.title, programTitle: program.title,
       })),
       upcomingCourses: PROGRAMS.filter((p) => p.cohorts.some((c) => c.status === 'UPCOMING')),
     });
@@ -205,7 +230,75 @@ export function demoResponse(path: string, method: string, body: unknown, token:
     const id = decodeURIComponent(enrolMatch[1]);
     if (!PROGRAMS.some((p) => p.cohorts.some((c) => c.id === id))) return fail(404, 'Cohort not found');
     if (!account.enrolled.includes(id)) account.enrolled.push(id);
-    return ok({ id: `enr-${id}`, cohortId: id, userId: account.id, status: 'ENROLLED' });
+    return ok({ id: `enr-${id}`, cohortId: id, userId: account.id, status: 'PENDING_APPROVAL' });
+  }
+  const withdrawMatch = path.match(/^\/talent\/courses\/enrollment-requests\/([^/]+)\/withdraw$/);
+  if (withdrawMatch && method === 'PATCH') {
+    const enrollmentId = decodeURIComponent(withdrawMatch[1]);
+    const cohortId = enrollmentId.replace(/^enr-/, '');
+    account.enrolled = account.enrolled.filter((item) => item !== cohortId);
+    return ok({ id: enrollmentId, status: 'WITHDRAWN' });
+  }
+  if (path === '/users/me/notifications' && method === 'GET') return ok([]);
+  account.entries ??= [];
+  if (path === '/talent/profile/me/entries' && method === 'GET') return ok(account.entries);
+  if (path === '/talent/profile/me/entries' && method === 'POST') {
+    const kind = String(input.kind ?? '');
+    if (!['QUALIFICATION', 'CERTIFICATION', 'EXPERIENCE'].includes(kind)) return fail(400, 'kind must be one of the following values: QUALIFICATION, CERTIFICATION, EXPERIENCE');
+    const title = String(input.title ?? '').trim();
+    if (title.length < 2) return fail(400, 'Title is required');
+    const item = {
+      id: `60000000-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, '0')}`,
+      kind: kind as 'QUALIFICATION' | 'CERTIFICATION' | 'EXPERIENCE', title,
+      organization: String(input.organization ?? '').trim() || null,
+      description: String(input.description ?? '').trim() || null, createdAt: now,
+    };
+    account.entries.unshift(item);
+    return ok(item, 201);
+  }
+  const entryMatch = path.match(/^\/talent\/profile\/me\/entries\/([^/]+)$/);
+  if (entryMatch && method === 'PATCH') {
+    const item = account.entries.find((entry) => entry.id === decodeURIComponent(entryMatch[1]));
+    if (!item) return fail(404, 'Private profile entry not found');
+    if (typeof input.kind === 'string' && ['QUALIFICATION', 'CERTIFICATION', 'EXPERIENCE'].includes(input.kind)) {
+      item.kind = input.kind as 'QUALIFICATION' | 'CERTIFICATION' | 'EXPERIENCE';
+    }
+    if (typeof input.title === 'string') item.title = input.title.trim();
+    if (typeof input.organization === 'string') item.organization = input.organization.trim() || null;
+    if (typeof input.description === 'string') item.description = input.description.trim() || null;
+    return ok(item);
+  }
+  if (entryMatch && method === 'DELETE') {
+    const id = decodeURIComponent(entryMatch[1]);
+    if (!account.entries.some((entry) => entry.id === id)) return fail(404, 'Private profile entry not found');
+    account.entries = account.entries.filter((entry) => entry.id !== id);
+    return ok({ id, deleted: true });
+  }
+  account.applications ??= [];
+  if (path === '/opportunities/applications/me' && method === 'GET') return ok(account.applications);
+  const applyMatch = path.match(/^\/opportunities\/([^/]+)\/apply$/);
+  if (applyMatch && method === 'POST') {
+    if (input.disclosureConsent !== true) return fail(400, 'Explicit disclosureConsent is required before applying');
+    const opportunityId = decodeURIComponent(applyMatch[1]);
+    const application = {
+      id: `40000000-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, '0')}`,
+      opportunityId, status: 'SUBMITTED', attempt: 1, response: null, applicantReply: null, appliedAt: now,
+    };
+    account.applications.unshift(application);
+    return ok({ application, feeChargedNgn: 0 });
+  }
+  const applicationAction = path.match(/^\/opportunities\/applications\/me\/([^/]+)\/(withdraw|reply)$/);
+  if (applicationAction && method === 'PATCH') {
+    const application = account.applications.find((item) => item.id === decodeURIComponent(applicationAction[1]));
+    if (!application) return fail(404, 'Application not found');
+    if (applicationAction[2] === 'withdraw') {
+      application.status = 'WITHDRAWN';
+      return ok({ id: application.id, status: 'WITHDRAWN' });
+    }
+    if (application.status !== 'ADDITIONAL_INFORMATION_REQUIRED') return fail(409, 'This application cannot be updated');
+    application.status = 'UNDER_REVIEW';
+    application.applicantReply = String(input.reply ?? '').trim();
+    return ok({ id: application.id, status: 'UNDER_REVIEW' });
   }
 
   const mine = () => [...store.orgs.values()].filter((org) => org.members.some((m) => m.userId === account.id));
@@ -250,6 +343,74 @@ export function demoResponse(path: string, method: string, body: unknown, token:
     if (userId && method === 'DELETE') {
       org.members = org.members.filter((m) => m.userId !== decodeURIComponent(userId) || m.role === 'OWNER');
       return ok();
+    }
+  }
+
+  const billingOrgIds = () => mine().filter((org) => {
+    const role = org.members.find((m) => m.userId === account.id)?.role;
+    return role === 'OWNER' || role === 'ADMIN';
+  }).map((org) => org.id);
+  const canSeePledge = (pledge: DemoPledge) => (
+    (!pledge.organizationId && pledge.ownerUserId === account.id)
+    || Boolean(pledge.organizationId && billingOrgIds().includes(pledge.organizationId))
+  );
+  const pledgeView = (pledge: DemoPledge) => ({
+    id: pledge.id, sponsorName: pledge.sponsorName, sponsorType: pledge.sponsorType, organizationId: pledge.organizationId,
+    status: pledge.status, amountNgn: pledge.amountNgn, invoiceNumber: pledge.invoiceNumber, receiptNumber: pledge.receiptNumber,
+    paymentReference: pledge.paymentReference, confirmedAt: pledge.confirmedAt, targetState: pledge.targetState, targetLga: pledge.targetLga,
+    targetBeneficiaries: pledge.targetBeneficiaries, sponsorVisibilityEnabled: pledge.sponsorVisibilityEnabled, programs: pledge.programs,
+  });
+
+  if (path === '/sponsorships/me' && method === 'GET') {
+    return ok([...store.pledges.values()].filter(canSeePledge).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(pledgeView));
+  }
+  if (path === '/sponsorships' && method === 'POST') {
+    const programIds = Array.isArray(input.programIds) ? input.programIds.map(String) : [];
+    const linked = PROGRAMS.filter((program) => programIds.includes(program.id)).map((program) => ({ id: program.id, slug: program.slug, title: program.title }));
+    if (!linked.length) return fail(400, 'Choose at least one programme.');
+    const sponsorType = input.sponsorType === 'ORGANIZATION' ? 'ORGANIZATION' : 'INDIVIDUAL';
+    const organizationId = sponsorType === 'ORGANIZATION' ? String(input.organizationId ?? '') : '';
+    if (sponsorType === 'ORGANIZATION' && !billingOrgIds().includes(organizationId)) return fail(403, 'You do not have access to this sponsorship');
+    const amountNgn = Number(input.amountNgn);
+    if (!Number.isFinite(amountNgn) || amountNgn < 1000) return fail(400, 'Enter an amount of at least NGN 1,000.');
+    const id = `20000000-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, '0')}`;
+    const pledge: DemoPledge = {
+      id, ownerUserId: account.id, sponsorName: String(input.sponsorName ?? '').trim() || account.email, sponsorType,
+      organizationId: organizationId || null, status: 'PLEDGED', amountNgn, invoiceNumber: `DBI-INV-2026-${id.replace(/-/g, '')}`,
+      receiptNumber: null, paymentReference: null, confirmedAt: null,
+      targetState: typeof input.targetState === 'string' ? input.targetState : null,
+      targetLga: typeof input.targetLga === 'string' ? input.targetLga : null,
+      targetBeneficiaries: Number(input.targetBeneficiaries) || 1,
+      sponsorVisibilityEnabled: input.sponsorVisibilityEnabled !== false, createdAt: now, programs: linked,
+    };
+    store.pledges.set(id, pledge);
+    return ok(pledgeView(pledge), 201);
+  }
+  const billingMatch = path.match(/^\/sponsorships\/([^/]+)\/(invoice|impact-report|visibility)$/);
+  if (billingMatch) {
+    const pledge = store.pledges.get(decodeURIComponent(billingMatch[1]));
+    if (!pledge) return fail(404, 'Sponsorship not found');
+    if (!canSeePledge(pledge)) return fail(403, 'You do not have access to this sponsorship');
+    if (billingMatch[2] === 'visibility' && method === 'PATCH') {
+      pledge.sponsorVisibilityEnabled = Boolean(input.sponsorVisibilityEnabled);
+      return ok({ sponsorVisibilityEnabled: pledge.sponsorVisibilityEnabled });
+    }
+    if (billingMatch[2] === 'invoice' && method === 'GET') {
+      const base = { id: pledge.id, sponsorName: pledge.sponsorName, amountNgn: pledge.amountNgn, currency: 'NGN', status: pledge.status,
+        invoiceNumber: pledge.invoiceNumber, receiptNumber: pledge.receiptNumber };
+      if (pledge.status === 'PLEDGED' && pledge.invoiceNumber) {
+        return ok({ ...base, documentType: 'INVOICE', issuedAt: pledge.createdAt, paymentInstructions: 'Contact DBI for payment instructions.' });
+      }
+      if ((pledge.status === 'ACTIVE' || pledge.status === 'COMPLETED') && pledge.receiptNumber) {
+        return ok({ ...base, documentType: 'RECEIPT', issuedAt: pledge.confirmedAt ?? pledge.createdAt, confirmedAt: pledge.confirmedAt, paymentReference: pledge.paymentReference });
+      }
+      return fail(404, 'No billing document is available for this sponsorship');
+    }
+    if (billingMatch[2] === 'impact-report' && method === 'GET') {
+      return ok({
+        ...pledgeView(pledge),
+        metrics: { enrolledCount: null, completedCount: null, ageBandBreakdown: {} },
+      });
     }
   }
 

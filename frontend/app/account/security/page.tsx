@@ -3,18 +3,20 @@ import { AppShell } from '../../../components/shells';
 import { Heading, Icon } from '../../../components/ui';
 import { homeFor, readChallenge, requireSession } from '../../../lib/session';
 import { ConfirmMfaForm, StartMfaForm } from '../../auth/forms';
+import { loadOrganizations, PartnerShell, selectOrganization } from '../../organization/workspace';
 
 export const metadata: Metadata = { title: 'Security · Digital Stem League' };
 
-export default async function SecurityPage({ searchParams }: { searchParams: Promise<{ step?: string }> }) {
-  const session = await requireSession('/account/security');
+export default async function SecurityPage({ searchParams }: { searchParams: Promise<{ step?: string; org?: string }> }) {
+  const params = await searchParams;
+  const here = params.org ? `/account/security?org=${encodeURIComponent(params.org)}` : '/account/security';
+  const session = await requireSession(here);
   const challenge = await readChallenge();
-  const verifying = (await searchParams).step === 'verify' && Boolean(challenge.token);
+  const verifying = params.step === 'verify' && Boolean(challenge.token);
   const home = await homeFor(session);
-
-  return (
-    <AppShell email={session.email}>
-      <p className="ui-back"><a href={home}>← Back</a></p>
+  const body = (
+    <>
+      <p className="ui-back pw-print-hide"><a href={home}>← Back</a></p>
       <Heading eyebrow="Account" title="Security" />
       <section className="ui-card ui-card-narrow" aria-labelledby="mfa-heading">
         <span className="ui-card-icon"><Icon name="mail" /></span>
@@ -23,7 +25,7 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
           <>
             <p>We sent a 6-digit code to <strong>{session.email}</strong>.</p>
             <ConfirmMfaForm secondsLeft={challenge.secondsLeft} home={home} challengeToken={challenge.token} />
-            <p className="ui-muted"><a href="/account/security">Didn’t get it? Start again</a></p>
+            <p className="ui-muted"><a href={here}>Didn’t get it? Start again</a></p>
           </>
         ) : (
           <>
@@ -33,6 +35,18 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
           </>
         )}
       </section>
-    </AppShell>
+    </>
   );
+
+  if (session.accountType === 'ORGANIZATION_REPRESENTATIVE') {
+    const orgs = await loadOrganizations(session);
+    const selected = selectOrganization(orgs, params.org);
+    return (
+      <PartnerShell email={session.email} orgs={orgs} selectedOrgId={selected?.id} section="security">
+        {body}
+      </PartnerShell>
+    );
+  }
+
+  return <AppShell email={session.email}>{body}</AppShell>;
 }

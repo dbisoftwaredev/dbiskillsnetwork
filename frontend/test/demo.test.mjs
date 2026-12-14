@@ -80,3 +80,21 @@ test('demo keeps the full profile and serves the states list in the API shape', 
   assert.equal(saved.profile.location, 'Lagos');
   assert.equal(saved.profile.complete, true);
 });
+
+test('demo partner can pledge personally and read the invoice', () => {
+  const dev = load('development');
+  const { accessToken } = dev.demoTokens('sponsor@example.com', 'ORGANIZATION_REPRESENTATIVE');
+  const programs = dev.demoResponse('/programs', 'GET', undefined, accessToken).data.programs;
+  const created = dev.demoResponse('/sponsorships', 'POST', {
+    sponsorName: 'Ada Sponsor', sponsorType: 'INDIVIDUAL', amountNgn: 250000, programIds: [programs[0].id], targetBeneficiaries: 20, sponsorVisibilityEnabled: true,
+  }, accessToken);
+  assert.equal(created.status, 201);
+  assert.equal(created.data.status, 'PLEDGED');
+  assert.match(created.data.invoiceNumber, /^DBI-INV-2026-/);
+  const mine = dev.demoResponse('/sponsorships/me', 'GET', undefined, accessToken);
+  assert.equal(mine.data.length, 1);
+  const invoice = dev.demoResponse(`/sponsorships/${created.data.id}/invoice`, 'GET', undefined, accessToken);
+  assert.equal(invoice.data.documentType, 'INVOICE');
+  const impact = dev.demoResponse(`/sponsorships/${created.data.id}/impact-report`, 'GET', undefined, accessToken);
+  assert.equal(impact.data.metrics.enrolledCount, null);
+});
