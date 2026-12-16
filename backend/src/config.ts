@@ -1,3 +1,4 @@
+import { BRAND_NAME } from './brand';
 export function readConfig(env: NodeJS.ProcessEnv = process.env) {
   const origin = new URL(env.APP_ORIGIN ?? 'http://localhost:3000');
   if (!['http:', 'https:'].includes(origin.protocol) || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash) {
@@ -35,7 +36,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env) {
       port: smtpPort,
       secure: smtpSecurity === 'ssl' || smtpSecurity === 'true',
       auth: { user: smtpUser, pass: smtpPass },
-      from: { address: smtpFromEmail, name: env.SMTP_FROM_NAME?.trim() || 'Digital Stem League' },
+      from: { address: smtpFromEmail, name: env.SMTP_FROM_NAME?.trim() || BRAND_NAME },
     }
     : undefined;
   const termsVersion = env.TERMS_VERSION?.trim() || 'v1';
@@ -65,7 +66,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env) {
     smtp,
     brevoApiKey,
     brevoFromEmail,
-    brevoFromName: env.BREVO_FROM_NAME?.trim() || env.EMAIL_FROM_NAME?.trim() || 'Digital Stem League',
+    brevoFromName: env.BREVO_FROM_NAME?.trim() || env.EMAIL_FROM_NAME?.trim() || BRAND_NAME,
     termsVersion,
     privacyVersion,
     swaggerEnabled: swaggerSetting === 'true' || (environment !== 'production' && swaggerSetting !== 'false'),

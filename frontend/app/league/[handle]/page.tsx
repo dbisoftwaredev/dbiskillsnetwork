@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '../../../lib/brand';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
@@ -20,7 +21,7 @@ export async function generateMetadata({ params }: { params: Promise<{ handle: s
   const { handle } = await params;
   const result = await load(handle);
   const name = result.ok ? result.data.displayName ?? 'Member' : 'Profile';
-  return { title: `${name} · Verified profile · Digital Stem League`, robots: { index: false } };
+  return { title: `${name} · Verified profile · ${BRAND_NAME}`, robots: { index: false } };
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -56,7 +57,7 @@ export default async function PublicProfilePage({ params }: { params: Promise<{ 
     );
   }
   const p = result.data;
-  const name = p.displayName ?? 'Digital Stem League member';
+  const name = p.displayName ?? `${BRAND_NAME} member`;
   const initials = name.split(/\s+/).slice(0, 2).map((part) => part.charAt(0).toUpperCase()).join('');
   const claims = p.skills.map((s) => skillClaim(s));
   return (

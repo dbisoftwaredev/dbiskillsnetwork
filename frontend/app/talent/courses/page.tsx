@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '../../../lib/brand';
 import type { Metadata } from 'next';
 import { Alert } from '../../../components/ui';
 import type { Me } from '../../../lib/talent';
@@ -5,7 +6,7 @@ import { enrolment, getMyCourses, getPrograms } from '../data';
 import { CourseBrowser } from '../journey-ui';
 import { talentPage } from '../load';
 
-export const metadata: Metadata = { title: 'Courses · Digital Stem League' };
+export const metadata: Metadata = { title: `Courses · ${BRAND_NAME}` };
 
 export default function CoursesPage() {
   return talentPage('/talent/courses', (me, token) => (

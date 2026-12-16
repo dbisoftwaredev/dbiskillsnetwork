@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '../brand';
 import { Workbook } from 'exceljs';
 import { BadRequestException, Body, Controller, Get, Header, Req, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query, StreamableFile, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiForbiddenResponse, ApiNotFoundResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
@@ -13,7 +14,7 @@ export class ProgramsController {
   constructor(private readonly programs: ProgramsService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Browse multi-category Digital Stem League courses and scheduled cohorts (public)' })
+  @ApiOperation({ summary: `Browse multi-category ${BRAND_NAME} courses and scheduled cohorts (public)` })
   @ApiQuery({ name: 'category', required: false })
   @ApiQuery({ name: 'sector', required: false, enum: ['TELECOMMS', 'TECH', 'ICT'] })
   @ApiQuery({ name: 'state', required: false })

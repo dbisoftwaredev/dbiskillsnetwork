@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '../lib/brand';
 import type { ReactNode } from 'react';
 import { Icon } from './ui';
 import { publicClaims, type Claim, type ClaimType } from '../lib/journey';
@@ -32,7 +33,7 @@ export function ProfileCard({ name, headline, location, claims, initials, handle
               <span className="pp-avatar" aria-hidden="true">{initials}</span>
               <div className="pp-id">
                 <div className="pp-name"><h1>{name}</h1><span className="pp-badge"><Seal size={11} />Verified profile</span></div>
-                <p className="pp-headline">{headline ?? 'Digital Stem League member'}</p>
+                <p className="pp-headline">{headline ?? `${BRAND_NAME} member`}</p>
                 <p className="pp-meta">{location ? `${location} · ` : ''}<strong>{verified.length} verified {verified.length === 1 ? 'credential' : 'credentials'}</strong></p>
               </div>
               {orgs.length ? (

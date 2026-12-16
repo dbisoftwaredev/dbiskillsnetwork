@@ -1,10 +1,11 @@
+import { BRAND_NAME, BRAND_NAME_UPPERCASE } from '../lib/brand';
 import type { ReactNode } from 'react';
 
 export function Brand() {
   return (
-    <a className="ui-brand" href="/" aria-label="Digital Stem League home">
+    <a className="ui-brand" href="/" aria-label={`${BRAND_NAME} home`}>
       <img src="/images/dbi-logo.png" alt="" width={28} height={28} />
-      <span>Digital Stem League</span>
+      <span>{BRAND_NAME_UPPERCASE}</span>
     </a>
   );
 }

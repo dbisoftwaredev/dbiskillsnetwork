@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '../../../lib/brand';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { api } from '../../../lib/api';
@@ -6,7 +7,7 @@ import { homeFor, requireSession } from '../../../lib/session';
 import { profileComplete, type Me } from '../../../lib/talent';
 import { ProfileForm } from './form';
 
-export const metadata: Metadata = { title: 'Complete your profile · Digital Stem League' };
+export const metadata: Metadata = { title: `Complete your profile · ${BRAND_NAME}` };
 
 /** Personal details and goals in three short steps. The talent workspace stays closed until it is saved. */
 export default async function CompleteProfilePage() {

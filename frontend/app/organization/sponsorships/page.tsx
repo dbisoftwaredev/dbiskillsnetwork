@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '../../../lib/brand';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { Alert, Heading } from '../../../components/ui';
@@ -10,7 +11,7 @@ import {
 } from '../../../lib/sponsorships';
 import { loadOrganizations, PartnerShell, selectOrganization } from '../workspace';
 
-export const metadata: Metadata = { title: 'My Sponsorships & Invoices · Digital Stem League' };
+export const metadata: Metadata = { title: `My Sponsorships & Invoices · ${BRAND_NAME}` };
 
 export default async function SponsorshipsPage({ searchParams }: { searchParams: Promise<{ org?: string; funding?: string }> }) {
   const params = await searchParams;

@@ -1,9 +1,10 @@
+import { BRAND_NAME } from '../../../lib/brand';
 import type { Metadata } from 'next';
 import { AuthShell, SentState } from '../../../components/shells';
 import { Heading } from '../../../components/ui';
 import { ResetPasswordForm } from '../forms';
 
-export const metadata: Metadata = { title: 'Choose a new password · Digital Stem League' };
+export const metadata: Metadata = { title: `Choose a new password · ${BRAND_NAME}` };
 
 export default async function ResetPasswordPage({ searchParams }: { searchParams: Promise<{ token?: string }> }) {
   const token = (await searchParams).token ?? '';

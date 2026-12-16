@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '../../../../lib/brand';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { Alert, Heading } from '../../../../components/ui';
@@ -11,7 +12,7 @@ import {
 import { loadOrganizations, PartnerShell, selectOrganization } from '../../workspace';
 import { PrintButton, VisibilityToggle } from '../forms';
 
-export const metadata: Metadata = { title: 'Sponsorship · Digital Stem League' };
+export const metadata: Metadata = { title: `Sponsorship · ${BRAND_NAME}` };
 
 const dateTime = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -70,7 +71,7 @@ function BillingDocumentCard({ document }: { document: BillingDocument }) {
     <section className={`ui-card pw-document${isInvoice ? ' is-invoice' : ' is-receipt'}`} aria-labelledby="billing-heading">
       <div className="pw-document-head">
         <div>
-          <p className="ui-eyebrow">Digital Stem League</p>
+          <p className="ui-eyebrow">{BRAND_NAME}</p>
           <h2 id="billing-heading">{title}</h2>
         </div>
         <PrintButton />

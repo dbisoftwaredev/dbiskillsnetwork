@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '../../../lib/brand';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { AuthShell } from '../../../components/shells';
@@ -6,7 +7,7 @@ import { DEMO_ENABLED } from '../../../lib/demo';
 import { readAccountSetupToken, readSession } from '../../../lib/session';
 import { AccountTypeForm } from '../forms';
 
-export const metadata: Metadata = { title: 'Choose how to use your account · Digital Stem League' };
+export const metadata: Metadata = { title: `Choose how to use your account · ${BRAND_NAME}` };
 
 export default async function ChooseAccountPage() {
   const [setupToken, session] = await Promise.all([readAccountSetupToken(), readSession()]);

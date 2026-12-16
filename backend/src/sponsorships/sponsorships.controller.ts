@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '../brand';
 import { IsIn, IsOptional } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { AdminPageQuery } from '../platform-admin/admin-page.dto';
@@ -41,7 +42,7 @@ export class SponsorshipsController {
   constructor(private readonly sponsorships: SponsorshipService) {}
 
   @Get('showcase')
-  @ApiOperation({ summary: 'Public Digital Stem League showcase sponsorships (e.g., Legacy of Traditions)' })
+  @ApiOperation({ summary: `Public ${BRAND_NAME} showcase sponsorships (e.g., Legacy of Traditions)` })
   getShowcase() {
     return this.sponsorships.getShowcase();
   }

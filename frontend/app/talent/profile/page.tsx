@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '../../../lib/brand';
 import type { Metadata } from 'next';
 import { Alert } from '../../../components/ui';
 import { claimsFromPassport } from '../../../lib/journey';
@@ -6,7 +7,7 @@ import { getPassport } from '../data';
 import { ProfilePreview } from '../journey-ui';
 import { talentPage } from '../load';
 
-export const metadata: Metadata = { title: 'Public profile · Digital Stem League' };
+export const metadata: Metadata = { title: `Public profile · ${BRAND_NAME}` };
 
 export default function ProfilePage() {
   return talentPage('/talent/profile', (me, token) => (
