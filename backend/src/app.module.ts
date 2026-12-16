@@ -1,3 +1,4 @@
+import { BRAND_NAME } from './brand';
 import { Controller, Get, Module, ServiceUnavailableException } from '@nestjs/common';
 import { ApiExcludeEndpoint, ApiOkResponse, ApiOperation, ApiProperty, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { AuthModule } from './auth/auth.module';
@@ -25,7 +26,7 @@ export class RootController {
   welcome() {
     const swaggerEnabled = readConfig().swaggerEnabled;
     return {
-      service: 'Digital Stem League API',
+      service: `${BRAND_NAME} API`,
       status: 'ok',
       version: '1.0.0',
       endpoints: {

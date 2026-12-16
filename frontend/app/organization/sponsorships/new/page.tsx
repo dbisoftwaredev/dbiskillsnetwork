@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '../../../../lib/brand';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { Alert, Heading } from '../../../../components/ui';
@@ -8,7 +9,7 @@ import { requireSession } from '../../../../lib/session';
 import { loadOrganizations, PartnerShell, selectOrganization } from '../../workspace';
 import { SponsorshipRequestForm } from '../forms';
 
-export const metadata: Metadata = { title: 'Send Sponsorship Request · Digital Stem League' };
+export const metadata: Metadata = { title: `Send Sponsorship Request · ${BRAND_NAME}` };
 
 type StateList = { states: { name: string; lgas: string[] }[] };
 

@@ -1,9 +1,10 @@
+import { BRAND_NAME } from '../../../lib/brand';
 import type { Metadata } from 'next';
 import { AuthShell } from '../../../components/shells';
 import { Heading } from '../../../components/ui';
 import { ForgotPasswordForm } from '../forms';
 
-export const metadata: Metadata = { title: 'Reset your password · Digital Stem League' };
+export const metadata: Metadata = { title: `Reset your password · ${BRAND_NAME}` };
 
 export default function ForgotPasswordPage() {
   return (

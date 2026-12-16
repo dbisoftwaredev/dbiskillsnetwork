@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { BRAND_NAME, BRAND_NAME_UPPERCASE } from '../../frontend/lib/brand';
 
 test('preview fits the viewport and journey navigation works', async ({ page }, testInfo) => {
   await page.goto('/');
@@ -48,4 +49,11 @@ test('same-origin API proxy reaches the NestJS backend', async ({ request }) => 
   const response = await request.get('/api/v1/health');
   expect(response.status()).toBe(200);
   expect(await response.json()).toEqual({ status: 'ok', service: 'dbi-api' });
+});
+
+test('home shows the wordmark and title-case accessible brand', async ({ page }) => {
+  await page.goto('/');
+  await expect(page).toHaveTitle(BRAND_NAME);
+  const homeLink = page.getByRole('banner').getByRole('link', { name: `${BRAND_NAME} home` });
+  await expect(homeLink).toHaveText(BRAND_NAME_UPPERCASE);
 });

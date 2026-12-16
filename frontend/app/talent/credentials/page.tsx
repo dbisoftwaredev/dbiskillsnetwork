@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '../../../lib/brand';
 import type { Metadata } from 'next';
 import { Alert } from '../../../components/ui';
 import { api } from '../../../lib/api';
@@ -8,7 +9,7 @@ import { CredentialsManager } from '../journey-ui';
 import { talentPage } from '../load';
 import { PrivateEntries } from './entries';
 
-export const metadata: Metadata = { title: 'Credentials · Digital Stem League' };
+export const metadata: Metadata = { title: `Credentials · ${BRAND_NAME}` };
 
 export default function CredentialsPage() {
   return talentPage('/talent/credentials', (_me, token) => (

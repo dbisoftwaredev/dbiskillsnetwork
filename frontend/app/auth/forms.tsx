@@ -1,5 +1,6 @@
 'use client';
 
+import { BRAND_NAME } from '../../lib/brand';
 import { useEffect, useRef, useState } from 'react';
 import { CheckField, ExpiryCountdown, OtpField, PasswordField, SubmitButton, TextField } from '../../components/fields';
 import { SentState } from '../../components/shells';
@@ -131,7 +132,7 @@ export function AccountTypeForm({ setupToken }: { setupToken?: string }) {
     <form method="post" onSubmit={submit} className="ui-form" noValidate>
       {state.error ? <Alert>{state.error}</Alert> : null}
       <fieldset className={`ui-choices${f.accountType ? ' has-error' : ''}`} aria-describedby={f.accountType ? 'account-type-error' : undefined}>
-        <legend>How will you use Digital Stem League?</legend>
+        <legend>How will you use {BRAND_NAME}?</legend>
         <label className="ui-choice">
           <input type="radio" name="accountType" value="TALENT" defaultChecked />
           <span className="ui-choice-text"><strong>Learner</strong><span>Build my skills and career</span></span>

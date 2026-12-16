@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '../brand';
 import { AdminPageQuery } from '../platform-admin/admin-page.dto';
 import { AdminRequest, IsolatedAdminGuard } from '../platform-admin/platform-admin.module';
 import { Body, Controller, Get, Header, Req, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
@@ -13,7 +14,7 @@ export class OpportunitiesController {
   constructor(private readonly opportunities: OpportunitiesService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Browse multi-category Digital Stem League opportunities (public)' })
+  @ApiOperation({ summary: `Browse multi-category ${BRAND_NAME} opportunities (public)` })
   @ApiQuery({ name: 'category', required: false })
   @ApiQuery({ name: 'sector', required: false, enum: ['TELECOMMS', 'TECH', 'ICT'] })
   @ApiQuery({ name: 'state', required: false })

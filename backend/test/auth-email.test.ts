@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ServiceUnavailableException } from '@nestjs/common';
 import { AuthEmailService } from '../src/auth/email.service';
+import { BRAND_NAME } from '../src/brand';
 
 test('Brevo email service sends MFA codes and surfaces provider failures', async () => {
   const previous = {
@@ -24,7 +25,7 @@ test('Brevo email service sends MFA codes and surfaces provider failures', async
     await email.sendMfaCode('person@example.com', '482731');
     assert.deepEqual(requestBody?.to, [{ email: 'person@example.com' }]);
     assert.match(String(requestBody?.textContent), /482731/);
-    assert.equal(requestBody?.subject, 'Your Digital Stem League verification code');
+    assert.equal(requestBody?.subject, `Your ${BRAND_NAME} verification code`);
 
     await email.sendPasswordResetEmail('person@example.com', 'one-time-token');
     assert.match(String(requestBody?.textContent), /\/auth\/reset-password\?token=one-time-token/);

@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '../../../lib/brand';
 import type { Metadata } from 'next';
 import { AuthShell, SentState } from '../../../components/shells';
 import { Heading } from '../../../components/ui';
@@ -5,7 +6,7 @@ import { safeNext } from '../../../lib/rules';
 import { readChallenge } from '../../../lib/session';
 import { MfaForm } from '../forms';
 
-export const metadata: Metadata = { title: 'Enter your code · Digital Stem League' };
+export const metadata: Metadata = { title: `Enter your code · ${BRAND_NAME}` };
 
 export default async function MfaPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
   const next = safeNext((await searchParams).next);

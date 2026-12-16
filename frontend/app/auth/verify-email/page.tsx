@@ -1,9 +1,10 @@
+import { BRAND_NAME } from '../../../lib/brand';
 import type { Metadata } from 'next';
 import { AuthShell, SentState } from '../../../components/shells';
 import { Heading } from '../../../components/ui';
 import { VerifyEmailForm } from '../forms';
 
-export const metadata: Metadata = { title: 'Confirm your email · Digital Stem League' };
+export const metadata: Metadata = { title: `Confirm your email · ${BRAND_NAME}` };
 
 // Confirmation needs a click: mail scanners that prefetch links must not use up the token.
 export default async function VerifyEmailPage({ searchParams }: { searchParams: Promise<{ token?: string }> }) {

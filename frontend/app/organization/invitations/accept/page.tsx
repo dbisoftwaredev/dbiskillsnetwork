@@ -1,10 +1,11 @@
+import { BRAND_NAME } from '../../../../lib/brand';
 import type { Metadata } from 'next';
 import { AuthShell, SentState } from '../../../../components/shells';
 import { Heading } from '../../../../components/ui';
 import { requireSession } from '../../../../lib/session';
 import { AcceptInvitationForm } from '../../forms';
 
-export const metadata: Metadata = { title: 'Join a workspace · Digital Stem League' };
+export const metadata: Metadata = { title: `Join a workspace · ${BRAND_NAME}` };
 
 export default async function AcceptInvitationPage({ searchParams }: { searchParams: Promise<{ token?: string }> }) {
   const token = (await searchParams).token ?? '';

@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '../lib/brand';
 import type { Metadata } from 'next';
 import { Geist_Mono, Inter, Inter_Tight, Outfit } from 'next/font/google';
 import './globals.css';
@@ -12,7 +13,7 @@ const body = Inter({ subsets: ['latin'], variable: '--font-body', display: 'swap
 const mono = Geist_Mono({ subsets: ['latin'], variable: '--font-mono', display: 'swap' });
 
 export const metadata: Metadata = {
-  title: 'Digital Stem League',
+  title: BRAND_NAME,
   description: 'The talent hub for Africa’s digital generation. Prove your skills, close the gaps and get hired on evidence.',
 };
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

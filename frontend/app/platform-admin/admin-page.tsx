@@ -1,5 +1,6 @@
 'use client';
 
+import { BRAND_INITIALS, BRAND_NAME, BRAND_NAME_UPPERCASE } from '../../lib/brand';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   AuditIcon,
@@ -43,11 +44,11 @@ const root = '/platform-admin';
 const apiRoot = '/api/v1/admin';
 
 const pageMeta: Record<Exclude<Page, PublicPage>, { title: string; subtitle: string; group: string }> = {
-  home: { title: 'Dashboard Overview', subtitle: 'Real-time operational metrics across DBI & Digital Stem League', group: 'Operations' },
+  home: { title: 'Dashboard Overview', subtitle: `Real-time operational metrics across DBI & ${BRAND_NAME}`, group: 'Operations' },
   verifications: { title: 'Organization Verifications', subtitle: 'Review CAC registrations and unlock verified organization workspaces', group: 'Operations' },
   rpl: { title: 'RPL Verifications', subtitle: 'Validate candidate certificates and promote verified Passport skills', group: 'Operations' },
   categories: { title: 'Training Categories', subtitle: 'Organize Telecoms, Tech, and ICT skill domains across courses and jobs', group: 'Operations' },
-  programs: { title: 'Programs & Cohorts', subtitle: 'Create Digital Stem League courses and schedule regional cohorts', group: 'Operations' },
+  programs: { title: 'Programs & Cohorts', subtitle: `Create ${BRAND_NAME} courses and schedule regional cohorts`, group: 'Operations' },
   sponsorships: { title: 'Direct Sponsorships', subtitle: 'Confirm sponsor payments, manage funded candidates, and track impact', group: 'Operations' },
   opportunities: { title: 'Platform Opportunities', subtitle: 'Post jobs, internships, or sponsored seats and review consenting applicants', group: 'Operations' },
   admins: { title: 'Admin Accounts', subtitle: 'Invite DBI operations staff and manage Super Admin permissions', group: 'Governance' },
@@ -126,10 +127,10 @@ function AuthShell({ children }: { children: ReactNode }) {
     <div className="pa-auth-page">
       <main className="pa-auth-card">
         <div className="pa-auth-brand">
-          <span className="pa-brand-mark" aria-hidden="true">DSL</span>
+          <span className="pa-brand-mark" aria-hidden="true">{BRAND_INITIALS}</span>
           <div className="pa-brand-text">
             <strong style={{ fontSize: '1.05rem', color: 'var(--navy)' }}>DBI Platform Admin</strong>
-            <span style={{ fontSize: '0.78rem', color: 'var(--teal)', fontWeight: 600 }}>Digital Stem League Operations</span>
+            <span style={{ fontSize: '0.78rem', color: 'var(--teal)', fontWeight: 600 }}>{BRAND_NAME} Operations</span>
           </div>
         </div>
         {children}
@@ -239,7 +240,7 @@ function AuthForm({ page }: { page: PublicPage }) {
           <button type="button" className="pa-link-btn" onClick={() => setResetRequest(true)}>Forgot password</button>
         )}
         {page === 'login' && (challenge || resetRequest) && <a href={root + '/login'}>Back to sign-in</a>}
-        <a href="/" style={{ color: 'var(--muted)' }}>Digital Stem League Home</a>
+        <a href="/" style={{ color: 'var(--muted)' }}>{BRAND_NAME} Home</a>
       </div>
     </AuthShell>
   );
@@ -518,9 +519,9 @@ function ConsoleSkeleton({ page }: { page: Exclude<Page, PublicPage> }) {
       <aside className="pa-sidebar">
         <div className="pa-brand">
           <a className="pa-brand-link" href={root}>
-            <span className="pa-brand-mark" aria-hidden="true">DSL</span>
+            <span className="pa-brand-mark" aria-hidden="true">{BRAND_INITIALS}</span>
             <span className="pa-brand-text">
-              <span className="pa-brand-title">Digital Stem League</span>
+              <span className="pa-brand-title">{BRAND_NAME_UPPERCASE}</span>
               <span className="pa-brand-sub">DBI Platform Admin</span>
             </span>
           </a>
@@ -615,9 +616,9 @@ function Console({ page, sponsorshipId, userId }: { page: Exclude<Page, PublicPa
       <aside className={drawerOpen ? 'pa-sidebar open' : 'pa-sidebar'}>
         <div className="pa-brand">
           <a className="pa-brand-link" href={root} onClick={() => setDrawerOpen(false)}>
-            <span className="pa-brand-mark" aria-hidden="true">DSL</span>
+            <span className="pa-brand-mark" aria-hidden="true">{BRAND_INITIALS}</span>
             <span className="pa-brand-text">
-              <span className="pa-brand-title">Digital Stem League</span>
+              <span className="pa-brand-title">{BRAND_NAME_UPPERCASE}</span>
               <span className="pa-brand-sub">DBI Platform Admin</span>
             </span>
           </a>

@@ -1,3 +1,4 @@
+import { BRAND_NAME, BRAND_NAME_UPPERCASE } from '../lib/brand';
 import { HowItWorks } from '../components/home/how-it-works';
 import { Hero3d } from '../components/home/hero3d';
 import { CountUp } from '../components/home/live';
@@ -67,9 +68,9 @@ export default function Home() {
 
       <header className="nav">
         <div className="wrap nav-in">
-          <a className="brand" href="/" aria-label="Digital Stem League home">
+          <a className="brand" href="/" aria-label={`${BRAND_NAME} home`}>
             <img src="/images/dbi-logo.png" alt="" width={28} height={28} />
-            <span>Digital Stem League</span>
+            <span>{BRAND_NAME_UPPERCASE}</span>
           </a>
           <nav className="nav-links" aria-label="Sections">
             <a href="#journey">How it works</a>
@@ -230,16 +231,16 @@ export default function Home() {
 
       <footer className="ft">
         <div className="wrap ft-in">
-          <a className="brand" href="/" aria-label="Digital Stem League home">
+          <a className="brand" href="/" aria-label={`${BRAND_NAME} home`}>
             <img src="/images/dbi-logo.png" alt="" width={24} height={24} />
-            <span>Digital Stem League</span>
+            <span>{BRAND_NAME_UPPERCASE}</span>
           </a>
           <nav aria-label="Footer">
             <a href="/legal/privacy">Privacy</a>
             <a href="/legal/terms">Terms</a>
             <a href="/auth/signup">For organizations</a>
           </nav>
-          <p className="ft-note">Digital Bridge Institute · Digital Stem League</p>
+          <p className="ft-note">Digital Bridge Institute · {BRAND_NAME}</p>
         </div>
       </footer>
     </div>

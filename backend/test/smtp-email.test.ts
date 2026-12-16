@@ -19,7 +19,7 @@ test('transactional email selects Brevo first (including EMAIL_FROM alias) and f
     SMTP_FROM_EMAIL: 'smtp@example.com',
     BREVO_API_KEY: 'test-key',
     EMAIL_FROM: 'brevo@example.com',
-    EMAIL_FROM_NAME: 'Digital Stem League',
+    EMAIL_FROM_NAME: 'Digital Hunt Africa',
   };
   const previous = Object.entries({ ...settings, BREVO_FROM_EMAIL: '' }).map(([key]) => [key, process.env[key]] as const);
   delete process.env.BREVO_FROM_EMAIL;

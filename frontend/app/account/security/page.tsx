@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '../../../lib/brand';
 import type { Metadata } from 'next';
 import { AppShell } from '../../../components/shells';
 import { Heading, Icon } from '../../../components/ui';
@@ -5,7 +6,7 @@ import { homeFor, readChallenge, requireSession } from '../../../lib/session';
 import { ConfirmMfaForm, StartMfaForm } from '../../auth/forms';
 import { loadOrganizations, PartnerShell, selectOrganization } from '../../organization/workspace';
 
-export const metadata: Metadata = { title: 'Security · Digital Stem League' };
+export const metadata: Metadata = { title: `Security · ${BRAND_NAME}` };
 
 export default async function SecurityPage({ searchParams }: { searchParams: Promise<{ step?: string; org?: string }> }) {
   const params = await searchParams;

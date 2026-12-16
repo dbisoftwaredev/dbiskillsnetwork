@@ -1,10 +1,11 @@
+import { BRAND_NAME } from '../../../lib/brand';
 import type { Metadata } from 'next';
 import { AuthShell } from '../../../components/shells';
 import { Alert, Heading } from '../../../components/ui';
 import { noticeFor } from '../../../lib/rules';
 import { SignUpForm } from '../forms';
 
-export const metadata: Metadata = { title: 'Create your account · Digital Stem League' };
+export const metadata: Metadata = { title: `Create your account · ${BRAND_NAME}` };
 
 export default async function SignUpPage({ searchParams }: { searchParams: Promise<{ notice?: string }> }) {
   const notice = noticeFor((await searchParams).notice);

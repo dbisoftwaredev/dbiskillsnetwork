@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '../../../lib/brand';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { AuthShell } from '../../../components/shells';
@@ -7,7 +8,7 @@ import { homeFor, readSession } from '../../../lib/session';
 import { DEMO_ENABLED } from '../../../lib/demo';
 import { SignInForm } from '../forms';
 
-export const metadata: Metadata = { title: 'Sign in · Digital Stem League' };
+export const metadata: Metadata = { title: `Sign in · ${BRAND_NAME}` };
 
 export default async function SignInPage({ searchParams }: { searchParams: Promise<{ next?: string; notice?: string }> }) {
   const params = await searchParams;

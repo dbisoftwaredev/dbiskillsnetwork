@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '../brand';
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import nodemailer from 'nodemailer';
 import { platformAdminInvitationEmail } from './admin-invitation-email';
@@ -13,15 +14,15 @@ export class AuthEmailService {
     verificationUrl.searchParams.set('token', token);
     const link = verificationUrl.toString();
     await this.send(to, {
-      subject: 'Verify your Digital Stem League account',
+      subject: `Verify your ${BRAND_NAME} account`,
       textContent: `Verify your email address: ${link}`,
-      htmlContent: `<p>Verify your email address to activate your Digital Stem League account.</p><p><a href="${link.replaceAll('&', '&amp;')}">Verify email</a></p>`,
+      htmlContent: `<p>Verify your email address to activate your ${BRAND_NAME} account.</p><p><a href="${link.replaceAll('&', '&amp;')}">Verify email</a></p>`,
     });
   }
 
   async sendMfaCode(to: string, code: string): Promise<void> {
     await this.send(to, {
-      subject: 'Your Digital Stem League verification code',
+      subject: `Your ${BRAND_NAME} verification code`,
       textContent: `Your verification code is ${code}. It expires in five minutes. Do not share this code with anyone.`,
       htmlContent: `<p>Your verification code is:</p><p style="font-size:24px;font-weight:bold;letter-spacing:4px">${code}</p><p>It expires in five minutes. Do not share this code with anyone.</p>`,
     });
@@ -33,7 +34,7 @@ export class AuthEmailService {
     resetUrl.searchParams.set('token', token);
     const link = resetUrl.toString();
     await this.send(to, {
-      subject: 'Reset your Digital Stem League password',
+      subject: `Reset your ${BRAND_NAME} password`,
       textContent: `Use this link to reset your password. It expires in one hour: ${link}`,
       htmlContent: `<p>Use this link to reset your password. It expires in one hour:</p><p><a href="${link.replaceAll('&', '&amp;')}">Reset password</a></p>`,
     });
@@ -52,9 +53,9 @@ export class AuthEmailService {
       "'": '&#39;',
     })[character] ?? character);
     await this.send(to, {
-      subject: `Invitation to join ${organizationName} on Digital Stem League`,
-      textContent: `You have been invited to join ${organizationName} on Digital Stem League. Sign in with this email address to accept: ${link}`,
-      htmlContent: `<p>You have been invited to join ${safeOrganizationName} on Digital Stem League.</p><p><a href="${link.replaceAll('&', '&amp;')}">Sign in to accept the invitation</a></p>`,
+      subject: `Invitation to join ${organizationName} on ${BRAND_NAME}`,
+      textContent: `You have been invited to join ${organizationName} on ${BRAND_NAME}. Sign in with this email address to accept: ${link}`,
+      htmlContent: `<p>You have been invited to join ${safeOrganizationName} on ${BRAND_NAME}.</p><p><a href="${link.replaceAll('&', '&amp;')}">Sign in to accept the invitation</a></p>`,
     });
   }
 

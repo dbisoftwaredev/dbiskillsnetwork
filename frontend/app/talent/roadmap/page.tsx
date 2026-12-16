@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '../../../lib/brand';
 import type { Metadata } from 'next';
 import { Alert } from '../../../components/ui';
 import { claimCounts, claimsFromPassport } from '../../../lib/journey';
@@ -6,7 +7,7 @@ import { enrolment, firstError, getMyCourses, getPassport, getPrograms } from '.
 import { RoadmapPath } from '../journey-ui';
 import { talentPage } from '../load';
 
-export const metadata: Metadata = { title: 'Roadmap · Digital Stem League' };
+export const metadata: Metadata = { title: `Roadmap · ${BRAND_NAME}` };
 
 export default function RoadmapPage() {
   return talentPage('/talent/roadmap', (me, token) => (

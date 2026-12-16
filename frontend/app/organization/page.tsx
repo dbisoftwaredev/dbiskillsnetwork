@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '../../lib/brand';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { Alert, Heading, Icon } from '../../components/ui';
@@ -8,7 +9,7 @@ import { EditOrganizationForm, InviteForm, RemoveMemberButton } from './forms';
 import { OrgSwitcher, PartnerWorkspacePanels } from '../../components/partner-nav';
 import { PartnerShell, selectOrganization } from './workspace';
 
-export const metadata: Metadata = { title: 'Partner Workspace · Digital Stem League' };
+export const metadata: Metadata = { title: `Partner Workspace · ${BRAND_NAME}` };
 
 const dateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 

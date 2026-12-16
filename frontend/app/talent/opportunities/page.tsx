@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '../../../lib/brand';
 import type { Metadata } from 'next';
 import { Alert } from '../../../components/ui';
 import { api } from '../../../lib/api';
@@ -8,7 +9,7 @@ import {
 import { talentPage } from '../load';
 import { ApplyForm } from './forms';
 
-export const metadata: Metadata = { title: 'Opportunities · Digital Stem League' };
+export const metadata: Metadata = { title: `Opportunities · ${BRAND_NAME}` };
 
 export default function OpportunitiesPage() {
   return talentPage('/talent/opportunities', (_me, token) => (
