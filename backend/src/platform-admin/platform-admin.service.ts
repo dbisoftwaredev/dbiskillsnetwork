@@ -81,6 +81,17 @@ export class PlatformAdminService {
     if (!account?.isActive || !account.mfaEnabled || !(await verify(account.passwordHash, password))) {
       throw new UnauthorizedException('Email or password is incorrect');
     }
+    if (readConfig().platformAdminEmailOtpRequired === false) {
+      const refresh = token();
+      const session = await this.db.transaction(async (tx) => {
+        const [current] = await tx.select().from(admins).where(eq(admins.id, account.id)).for('update');
+        if (!current?.isActive || !current.mfaEnabled || current.passwordHash !== account.passwordHash) {
+          throw new UnauthorizedException('Account state changed. Please try again.');
+        }
+        return this.createSession(tx, current.id, refresh);
+      });
+      return this.signSession(session.adminId, session.id, refresh);
+    }
     const code = String(randomInt(1_000_000)).padStart(6, '0');
     const challengeToken = await this.issueChallenge(account, 'MFA', () => this.email.sendMfaCode(account.email, code), code);
     return { challengeToken };
@@ -104,14 +115,18 @@ export class PlatformAdminService {
         return undefined;
       }
       await tx.delete(challenges).where(eq(challenges.tokenHash, current.tokenHash));
-      await tx.update(admins).set({ lastLoginAt: new Date() }).where(eq(admins.id, account.id));
-      const [created] = await tx.insert(sessions).values({
-        adminId: account.id, refreshHash: digest(refresh), expiresAt: after(refreshSeconds * 1000),
-      }).returning({ id: sessions.id });
-      return { id: created.id, adminId: account.id };
+      return this.createSession(tx, account.id, refresh);
     });
     if (!session) throw new UnauthorizedException('Code is invalid or expired');
     return this.signSession(session.adminId, session.id, refresh);
+  }
+
+  private async createSession(tx: Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0], adminId: string, refresh: string) {
+    await tx.update(admins).set({ lastLoginAt: new Date() }).where(eq(admins.id, adminId));
+    const [created] = await tx.insert(sessions).values({
+      adminId, refreshHash: digest(refresh), expiresAt: after(refreshSeconds * 1000),
+    }).returning({ id: sessions.id });
+    return { id: created.id, adminId };
   }
 
   private async signSession(adminId: string, sessionId: string, refresh: string) {

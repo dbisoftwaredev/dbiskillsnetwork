@@ -62,6 +62,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env) {
     databaseUrl,
     accessTokenSecret,
     googleClientId,
+    platformAdminEmailOtpRequired: (env.PLATFORM_ADMIN_EMAIL_OTP_REQUIRED ?? 'false').trim().toLowerCase() !== 'false',
     smtpEnabled,
     smtp,
     brevoApiKey,

@@ -31,3 +31,8 @@ test('readiness does not claim success without a working database', async () => 
   assert.deepEqual(await ready.ready(), { status: 'ready', database: 'connected' });
   assert.equal(ready.live().status, 'ok');
 });
+
+test('platform admin email OTP is off by default and can be enabled independently', () => {
+  assert.equal(readConfig({}).platformAdminEmailOtpRequired, false);
+  assert.equal(readConfig({ PLATFORM_ADMIN_EMAIL_OTP_REQUIRED: 'true' }).platformAdminEmailOtpRequired, true);
+});

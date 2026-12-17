@@ -352,3 +352,18 @@ test('admin confirms a sponsorship payment and sees the issued receipt', async (
   await expect(page.getByText(receiptNumber)).toBeVisible();
   await expect(page.getByText('BANK-REF-123')).toBeVisible();
 });
+
+test('admin signs in directly when email OTP is disabled', async ({ page }) => {
+  await page.route('**/api/v1/admin/overview', (route) => route.fulfill({ json: {} }));
+  await page.route('**/api/v1/admin/auth/**', (route) => {
+    const operation = new URL(route.request().url()).pathname.split('/auth/')[1];
+    if (operation === 'signin' || operation === 'refresh') return route.fulfill({ json: { accessToken } });
+    expect(operation).toBe('me');
+    return route.fulfill({ json: operator });
+  });
+  await page.goto('/platform-admin/login');
+  await page.getByLabel('Email', { exact: true }).fill(operator.email);
+  await page.getByLabel('Password', { exact: true }).fill('a-test-password');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByText('Signed in as Test Operator.')).toBeVisible({ timeout: 15_000 });
+});
