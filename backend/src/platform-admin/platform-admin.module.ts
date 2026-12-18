@@ -373,7 +373,8 @@ class OperationalOverviewController {
   @Header('Cache-Control', 'private, no-store')
   async overview() {
     const db = this.database.db;
-    const [organization, rpl, pledged, activeSponsors, activePrograms, activeCohorts, activeOpportunities] = await Promise.all([
+    const [talentsCount, organization, rpl, pledged, activeSponsors, activePrograms, activeCohorts, activeOpportunities] = await Promise.all([
+      db.select({ total: count() }).from(users).where(eq(users.accountType, 'TALENT')),
       db.select({ total: count() }).from(organizationVerificationSubmissions).where(eq(organizationVerificationSubmissions.decision, 'PENDING')),
       db.select({ total: count() }).from(credentialWalletItems).where(eq(credentialWalletItems.rplStatus, 'PENDING')),
       db.select({ total: count() }).from(sponsorships).where(eq(sponsorships.status, 'PLEDGED')),
@@ -383,6 +384,7 @@ class OperationalOverviewController {
       db.select({ total: count() }).from(opportunities).where(eq(opportunities.isActive, true)),
     ]);
     return {
+      signedUpTalents: talentsCount[0].total,
       organizationVerifications: organization[0].total, rplVerifications: rpl[0].total,
       pledgedSponsorships: pledged[0].total, activeSponsorships: activeSponsors[0].total,
       activePrograms: activePrograms[0].total, activeCohorts: activeCohorts[0].total,

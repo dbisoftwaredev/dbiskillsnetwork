@@ -354,7 +354,7 @@ test('admin confirms a sponsorship payment and sees the issued receipt', async (
 });
 
 test('admin signs in directly when email OTP is disabled', async ({ page }) => {
-  await page.route('**/api/v1/admin/overview', (route) => route.fulfill({ json: {} }));
+  await page.route('**/api/v1/admin/overview', (route) => route.fulfill({ json: { signedUpTalents: 42, activePrograms: 5, pledgedSponsorships: 3 } }));
   await page.route('**/api/v1/admin/auth/**', (route) => {
     const operation = new URL(route.request().url()).pathname.split('/auth/')[1];
     if (operation === 'signin' || operation === 'refresh') return route.fulfill({ json: { accessToken } });
@@ -366,6 +366,13 @@ test('admin signs in directly when email OTP is disabled', async ({ page }) => {
   await page.getByLabel('Password', { exact: true }).fill('a-test-password');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByText('Signed in as Test Operator.')).toBeVisible({ timeout: 15_000 });
+  const kpis = page.locator('.pa-kpi-grid .pa-kpi-card');
+  await expect(kpis.nth(0)).toContainText('Signed-up talents');
+  await expect(kpis.nth(0)).toContainText('42');
+  await expect(kpis.nth(1)).toContainText('Active courses');
+  await expect(kpis.nth(1)).toContainText('5');
+  await expect(kpis.nth(2)).toContainText('Pledged sponsorships');
+  await expect(kpis.nth(2)).toContainText('3');
 });
 
 test('super admin sets a user password and another admin password directly', async ({ page }) => {

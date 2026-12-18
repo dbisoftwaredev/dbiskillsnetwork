@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { AwardIcon, BookIcon, BriefcaseIcon, BuildingIcon, HeartIcon } from './icons';
+import { AwardIcon, BookIcon, BriefcaseIcon, BuildingIcon, HeartIcon, UsersIcon } from './icons';
 import { ImagePickerWithCrop } from './image-picker';
 import { UserAutocomplete, type AdminUserOption } from './user-autocomplete';
 
@@ -1773,12 +1773,13 @@ function Sponsorships({
 export function Overview({ call, name }: { call: AdminCall; name: string }) {
   const counts = useResource<Record<string, number>>(call, '/overview');
   const cards: Array<{ id: string; label: string; href: string; icon: ReactNode; tone?: 'gold' | 'navy' }> = [
-    { id: 'organizationVerifications', label: 'Pending organization verifications', href: adminRoot + '/verifications', icon: <BuildingIcon />, tone: 'gold' },
-    { id: 'rplVerifications', label: 'Pending RPL verifications', href: adminRoot + '/rpl', icon: <AwardIcon />, tone: 'gold' },
+    { id: 'signedUpTalents', label: 'Signed-up talents', href: adminRoot + '/talents', icon: <UsersIcon /> },
+    { id: 'activePrograms', label: 'Active courses', href: adminRoot + '/courses', icon: <BookIcon />, tone: 'navy' },
     { id: 'pledgedSponsorships', label: 'Pledged sponsorships', href: adminRoot + '/sponsorships', icon: <HeartIcon />, tone: 'gold' },
     { id: 'activeSponsorships', label: 'Active sponsorships', href: adminRoot + '/sponsorships', icon: <HeartIcon /> },
-    { id: 'activePrograms', label: 'Active programs', href: adminRoot + '/programs', icon: <BookIcon />, tone: 'navy' },
-    { id: 'activeCohorts', label: 'Active cohorts', href: adminRoot + '/programs', icon: <BookIcon /> },
+    { id: 'organizationVerifications', label: 'Pending organization verifications', href: adminRoot + '/verifications', icon: <BuildingIcon />, tone: 'gold' },
+    { id: 'rplVerifications', label: 'Pending RPL verifications', href: adminRoot + '/rpl', icon: <AwardIcon />, tone: 'gold' },
+    { id: 'activeCohorts', label: 'Active cohorts', href: adminRoot + '/courses', icon: <BookIcon /> },
     { id: 'activeOpportunities', label: 'Active opportunities', href: adminRoot + '/opportunities', icon: <BriefcaseIcon />, tone: 'navy' },
   ];
 
