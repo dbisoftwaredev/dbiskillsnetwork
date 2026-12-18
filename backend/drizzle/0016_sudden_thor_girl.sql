@@ -1,0 +1,1 @@
+ALTER TYPE "public"."platform_admin_role" ADD VALUE 'SPONSOR_REPORTER';

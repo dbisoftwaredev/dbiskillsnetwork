@@ -26,7 +26,7 @@ export const organizationVerificationStatusEnum = pgEnum(
 export const platformRoleEnum = pgEnum('platform_role', ['NONE', 'DBI_ADMIN', 'SUPER_ADMIN']);
 export const verificationDecisionEnum = pgEnum('verification_decision', ['PENDING', 'APPROVED', 'REJECTED']);
 
-export const platformAdminRoleEnum = pgEnum('platform_admin_role', ['DBI_ADMIN', 'SUPER_ADMIN']);
+export const platformAdminRoleEnum = pgEnum('platform_admin_role', ['DBI_ADMIN', 'SUPER_ADMIN', 'SPONSOR_REPORTER']);
 
 export const platformAdmins = pgTable('platform_admins', {
   id: uuid('id').defaultRandom().primaryKey(),

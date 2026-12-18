@@ -7,8 +7,8 @@ function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (character) => htmlEntities[character]);
 }
 
-export function platformAdminInvitationEmail(firstName: string, role: 'DBI_ADMIN' | 'SUPER_ADMIN', setupUrl: string) {
-  const roleLabel = role === 'SUPER_ADMIN' ? 'Super Admin' : 'DBI Admin';
+export function platformAdminInvitationEmail(firstName: string, role: 'DBI_ADMIN' | 'SUPER_ADMIN' | 'SPONSOR_REPORTER', setupUrl: string) {
+  const roleLabel = role === 'SUPER_ADMIN' ? 'Super Admin' : role === 'SPONSOR_REPORTER' ? 'Sponsor Reporter (Read-only)' : 'DBI Admin';
   const name = escapeHtml(firstName);
   const link = escapeHtml(setupUrl);
   const subject = 'Your invitation to DBI Platform Admin';

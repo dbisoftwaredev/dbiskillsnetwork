@@ -59,7 +59,7 @@ export class AuthEmailService {
     });
   }
 
-  async sendPlatformAdminInvitation(to: string, token: string, firstName: string, role: 'DBI_ADMIN' | 'SUPER_ADMIN'): Promise<void> {
+  async sendPlatformAdminInvitation(to: string, token: string, firstName: string, role: 'DBI_ADMIN' | 'SUPER_ADMIN' | 'SPONSOR_REPORTER'): Promise<void> {
     const url = new URL('/platform-admin/setup', readConfig().appOrigin);
     url.hash = new URLSearchParams({ token }).toString();
     await this.send(to, platformAdminInvitationEmail(firstName, role, url.toString()));

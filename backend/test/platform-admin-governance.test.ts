@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { JwtService } from '@nestjs/jwt';
 import { AuthEmailService } from '../src/auth/email.service';
 import { DatabaseService } from '../src/database';
+import { canAccessAdminScope } from '../src/platform-admin/platform-admin.module';
 import { PlatformAdminService, type AdminAccount } from '../src/platform-admin/platform-admin.service';
 import { verify } from 'argon2';
 import { auditLogs, passwordResetTokens, platformAdmins, platformAdminSessions, refreshTokens, users } from '../src/schema';
@@ -163,4 +164,18 @@ test('super admin sets another admin password directly, revokes sessions and cha
     targetType: 'PLATFORM_ADMIN',
     targetId: otherAdminId,
   }]);
+});
+
+test('canAccessAdminScope enforces reporting, operations, and super-admin boundaries', () => {
+  assert.equal(canAccessAdminScope('SPONSOR_REPORTER', 'REPORTING'), true);
+  assert.equal(canAccessAdminScope('SPONSOR_REPORTER', 'OPERATIONS'), false);
+  assert.equal(canAccessAdminScope('SPONSOR_REPORTER', 'SUPER_ADMIN'), false);
+
+  assert.equal(canAccessAdminScope('DBI_ADMIN', 'REPORTING'), true);
+  assert.equal(canAccessAdminScope('DBI_ADMIN', 'OPERATIONS'), true);
+  assert.equal(canAccessAdminScope('DBI_ADMIN', 'SUPER_ADMIN'), false);
+
+  assert.equal(canAccessAdminScope('SUPER_ADMIN', 'REPORTING'), true);
+  assert.equal(canAccessAdminScope('SUPER_ADMIN', 'OPERATIONS'), true);
+  assert.equal(canAccessAdminScope('SUPER_ADMIN', 'SUPER_ADMIN'), true);
 });

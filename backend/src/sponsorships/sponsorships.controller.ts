@@ -6,7 +6,7 @@ import { Body, Controller, Get, Header, Req, HttpCode, HttpStatus, Param, ParseU
 import { ApiBearerAuth, ApiForbiddenResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { AdminRequest, IsolatedAdminGuard } from '../platform-admin/platform-admin.module';
+import { AdminRequest, IsolatedAdminGuard, ReportingAdminGuard } from '../platform-admin/platform-admin.module';
 import {
   AddSponsoredCandidateDto,
   ConfirmSponsorshipPaymentDto,
@@ -161,7 +161,7 @@ class SponsorshipListQuery extends AdminPageQuery {
 }
 
 @Controller('admin/sponsorships')
-@UseGuards(IsolatedAdminGuard)
+@UseGuards(ReportingAdminGuard)
 @ApiTags('DBI Admin')
 @ApiBearerAuth()
 @ApiForbiddenResponse({ description: 'DBI admin role with MFA enabled is required' })
@@ -173,6 +173,7 @@ export class AdminSponsorshipsController {
   list(@Query() page: SponsorshipListQuery) { return this.sponsorships.listForAdmin(page.status, page.offset, page.limit); }
 
   @Post()
+  @UseGuards(IsolatedAdminGuard)
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Record a sponsorship pledge on behalf of a sponsor' })
   create(@Req() request: AdminRequest, @Body() body: CreateSponsorshipDto) {
@@ -180,6 +181,7 @@ export class AdminSponsorshipsController {
   }
 
   @Patch(':id/showcase')
+  @UseGuards(IsolatedAdminGuard)
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Publish or unpublish a sponsorship in the public showcase' })
   updateShowcase(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string,
@@ -188,6 +190,7 @@ export class AdminSponsorshipsController {
   }
 
   @Get(':id/invoice')
+  @UseGuards(IsolatedAdminGuard)
   @ApiOkResponse({ schema: billingDocumentResponse })
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Get a sponsorship invoice or confirmed receipt as a DBI admin' })
@@ -208,12 +211,14 @@ export class AdminSponsorshipsController {
   }
 
   @Post(':id/candidates')
+  @UseGuards(IsolatedAdminGuard)
   @Header('Cache-Control', 'private, no-store')
   nominate(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: AddSponsoredCandidateDto) {
     return this.sponsorships.addCandidate({ adminId: request.admin.id }, id, body);
   }
 
   @Patch(':id/candidates/:enrollmentId')
+  @UseGuards(IsolatedAdminGuard)
   @Header('Cache-Control', 'private, no-store')
   updateCandidate(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string,
     @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string, @Body() body: UpdateSponsoredCandidateDto) {
@@ -221,12 +226,14 @@ export class AdminSponsorshipsController {
   }
 
   @Patch(':id/visibility')
+  @UseGuards(IsolatedAdminGuard)
   @Header('Cache-Control', 'private, no-store')
   visibility(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: UpdateSponsorVisibilityDto) {
     return this.sponsorships.updateVisibility({ adminId: request.admin.id }, id, body);
   }
 
   @Patch(':id/confirm-payment')
+  @UseGuards(IsolatedAdminGuard)
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Confirm DBI payment receipt and activate sponsorship (DBI Admin)' })
   confirmPayment(

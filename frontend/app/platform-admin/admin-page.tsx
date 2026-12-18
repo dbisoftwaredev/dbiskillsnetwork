@@ -34,7 +34,7 @@ type Profile = {
   email: string;
   firstName: string;
   lastName: string;
-  role: 'DBI_ADMIN' | 'SUPER_ADMIN';
+  role: 'DBI_ADMIN' | 'SUPER_ADMIN' | 'SPONSOR_REPORTER';
   isActive: boolean;
   invitationPending?: boolean; invitationExpired?: boolean; invitationExpiresAt?: string | null;
 };
@@ -51,6 +51,7 @@ const pageMeta: Record<Exclude<Page, PublicPage>, { title: string; subtitle: str
   programs: { title: 'Programs & Cohorts', subtitle: `Create ${BRAND_NAME} courses and schedule regional cohorts`, group: 'Operations' },
   sponsorships: { title: 'Direct Sponsorships', subtitle: 'Confirm sponsor payments, manage funded candidates, and track impact', group: 'Operations' },
   opportunities: { title: 'Platform Opportunities', subtitle: 'Post jobs, internships, or sponsored seats and review consenting applicants', group: 'Operations' },
+  talents: { title: 'Talents Directory', subtitle: 'View learners, enrolled course counts and codes, and linked sponsors', group: 'Operations' },
   admins: { title: 'Admin Accounts', subtitle: 'Invite DBI operations staff and manage Super Admin permissions', group: 'Governance' },
   users: { title: 'Users', subtitle: 'Manage talent and organization representative accounts', group: 'Governance' },
   audit: { title: 'Audit Log', subtitle: 'Immutable governance history of admin and verification actions', group: 'Governance' },
@@ -466,6 +467,7 @@ function AdminAccounts({ call, operatorId }: { call: AdminCall; operatorId: stri
               Role
               <select name="role">
                 <option value="DBI_ADMIN">DBI admin</option>
+                <option value="SPONSOR_REPORTER">Sponsor reporter (Read-only)</option>
                 <option value="SUPER_ADMIN">Super admin</option>
               </select>
             </label>
@@ -477,18 +479,31 @@ function AdminAccounts({ call, operatorId }: { call: AdminCall; operatorId: stri
   );
 }
 
+function TalentsIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+    </svg>
+  );
+}
+
 function ConsoleNav({
   page,
   superAdmin,
+  sponsorReporter = false,
   counts,
   onNavigate,
 }: {
   page: Exclude<Page, PublicPage>;
   superAdmin: boolean;
+  sponsorReporter?: boolean;
   counts?: OverviewCounts;
   onNavigate?: () => void;
 }) {
-  const opsItems: Array<{ id: Exclude<Page, PublicPage>; href: string; label: string; icon: ReactNode; badge?: number }> = [
+  const allOpsItems: Array<{ id: Exclude<Page, PublicPage>; href: string; label: string; icon: ReactNode; badge?: number }> = [
     { id: 'home', href: root, label: 'Overview', icon: <DashboardIcon /> },
     { id: 'verifications', href: root + '/verifications', label: 'Organization verifications', icon: <BuildingIcon />, badge: counts?.organizationVerifications },
     { id: 'rpl', href: root + '/rpl', label: 'RPL verifications', icon: <AwardIcon />, badge: counts?.rplVerifications },
@@ -496,7 +511,11 @@ function ConsoleNav({
     { id: 'programs', href: root + '/programs', label: 'Programs & cohorts', icon: <BookIcon /> },
     { id: 'sponsorships', href: root + '/sponsorships', label: 'Sponsorships', icon: <HeartIcon />, badge: counts?.pledgedSponsorships },
     { id: 'opportunities', href: root + '/opportunities', label: 'Opportunities', icon: <BriefcaseIcon /> },
+    { id: 'talents', href: root + '/talents', label: 'Talents', icon: <TalentsIcon /> },
   ];
+  const opsItems = sponsorReporter
+    ? allOpsItems.filter((item) => item.id === 'home' || item.id === 'sponsorships' || item.id === 'talents')
+    : allOpsItems;
 
   const govItems: Array<{ id: Exclude<Page, PublicPage>; href: string; label: string; icon: ReactNode }> = [
     { id: 'admins', href: root + '/admins', label: 'Admin accounts', icon: <ShieldIcon /> },
@@ -665,7 +684,7 @@ function Console({ page, sponsorshipId, userId }: { page: Exclude<Page, PublicPa
             <CloseIcon />
           </button>
         </div>
-        <ConsoleNav page={page} superAdmin={superAdmin} counts={counts} onNavigate={() => setDrawerOpen(false)} />
+        <ConsoleNav page={page} superAdmin={superAdmin} sponsorReporter={profile.role === 'SPONSOR_REPORTER'} counts={counts} onNavigate={() => setDrawerOpen(false)} />
       </aside>
 
       <div className="pa-main-wrap">
@@ -691,7 +710,7 @@ function Console({ page, sponsorshipId, userId }: { page: Exclude<Page, PublicPa
               <span className="pa-avatar" aria-hidden="true">{initials}</span>
               <div className="pa-user-meta">
                 <span className="pa-user-name">{profile.firstName} {profile.lastName}</span>
-                <span className="pa-user-role">{superAdmin ? 'Super Admin' : 'DBI Admin'}</span>
+                <span className="pa-user-role">{superAdmin ? 'Super Admin' : profile.role === 'SPONSOR_REPORTER' ? 'Sponsor Reporter' : 'DBI Admin'}</span>
               </div>
             </div>
             <button
@@ -723,12 +742,17 @@ function Console({ page, sponsorshipId, userId }: { page: Exclude<Page, PublicPa
               <h1>Access restricted</h1>
               <p className="pa-meta">This page requires the super admin role.</p>
             </section>
+          ) : profile.role === 'SPONSOR_REPORTER' && page !== 'sponsorships' && page !== 'talents' ? (
+            <section className="pa-card">
+              <h1>Access restricted</h1>
+              <p className="pa-meta">Sponsor reporter accounts can only access Overview, Sponsorships, and Talents.</p>
+            </section>
           ) : page === 'admins' ? (
             <AdminAccounts call={call} operatorId={profile.id} />
           ) : page === 'users' ? (
             userId ? <UserDetail call={call} id={userId} /> : <UserDirectory call={call} />
           ) : (
-            <Operations page={page} call={call} sponsorshipId={sponsorshipId} />
+            <Operations page={page} call={call} sponsorshipId={sponsorshipId} readOnly={profile.role === 'SPONSOR_REPORTER'} />
           )}
         </main>
       </div>
