@@ -215,7 +215,17 @@ export function CertificatesWorkspace({
             type="button"
             className="pa-btn-secondary"
             disabled={!template.data}
-            onClick={() => template.data && setPreview({ data: toCertificateData(template.data), sample: true })}
+            onClick={() =>
+              template.data &&
+              setPreview({
+                data: {
+                  ...toCertificateData(template.data),
+                  dateRangeLabel: 'December 14 - 18, 2026',
+                  issueDate: '2026-12-18',
+                },
+                sample: true,
+              })
+            }
           >
             View sample
           </button>
