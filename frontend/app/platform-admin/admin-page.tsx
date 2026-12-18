@@ -50,6 +50,7 @@ const pageMeta: Record<Exclude<Page, PublicPage>, { title: string; subtitle: str
   categories: { title: 'Training Categories', subtitle: 'Organize Telecoms, Tech, and ICT skill domains across courses and jobs', group: 'Operations' },
   programs: { title: 'Courses', subtitle: `Manage ${BRAND_NAME} courses, cover photos, and scheduled regional cohorts`, group: 'Operations' },
   sponsorships: { title: 'Direct Sponsorships', subtitle: 'Confirm sponsor payments, manage funded candidates, and track impact', group: 'Operations' },
+  'sponsored-talents': { title: 'Sponsored Talents', subtitle: 'Match talents to sponsorships in bulk and manage funded trainee relations', group: 'Operations' },
   opportunities: { title: 'Platform Opportunities', subtitle: 'Post jobs, internships, or sponsored seats and review consenting applicants', group: 'Operations' },
   talents: { title: 'Talents Directory', subtitle: 'View learners, enrolled course counts and codes, and linked sponsors', group: 'Operations' },
   admins: { title: 'Admin Accounts', subtitle: 'Invite DBI operations staff and manage Super Admin permissions', group: 'Governance' },
@@ -479,6 +480,16 @@ function AdminAccounts({ call, operatorId }: { call: AdminCall; operatorId: stri
   );
 }
 
+function SponsoredTalentsIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+      <circle cx="8.5" cy="7" r="4" />
+      <polyline points="17 11 19 13 23 9" />
+    </svg>
+  );
+}
+
 function TalentsIcon() {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -510,11 +521,12 @@ function ConsoleNav({
     { id: 'categories', href: root + '/categories', label: 'Categories', icon: <TagsIcon /> },
     { id: 'programs', href: root + '/courses', label: 'Courses', icon: <BookIcon /> },
     { id: 'sponsorships', href: root + '/sponsorships', label: 'Sponsorships', icon: <HeartIcon />, badge: counts?.pledgedSponsorships },
+    { id: 'sponsored-talents', href: root + '/sponsored-talents', label: 'Sponsored talents', icon: <SponsoredTalentsIcon /> },
     { id: 'opportunities', href: root + '/opportunities', label: 'Opportunities', icon: <BriefcaseIcon />, badge: 'Soon' },
     { id: 'talents', href: root + '/talents', label: 'Talents', icon: <TalentsIcon /> },
   ];
   const opsItems = sponsorReporter
-    ? allOpsItems.filter((item) => ['home', 'programs', 'sponsorships', 'opportunities', 'talents'].includes(item.id))
+    ? allOpsItems.filter((item) => ['home', 'programs', 'sponsorships', 'sponsored-talents', 'opportunities', 'talents'].includes(item.id))
     : allOpsItems;
 
   const govItems: Array<{ id: Exclude<Page, PublicPage>; href: string; label: string; icon: ReactNode }> = [
@@ -744,10 +756,10 @@ function Console({ page, sponsorshipId, userId }: { page: Exclude<Page, PublicPa
               <h1>Access restricted</h1>
               <p className="pa-meta">This page requires the super admin role.</p>
             </section>
-          ) : profile.role === 'SPONSOR_REPORTER' && !['programs', 'sponsorships', 'opportunities', 'talents'].includes(page) ? (
+          ) : profile.role === 'SPONSOR_REPORTER' && !['programs', 'sponsorships', 'sponsored-talents', 'opportunities', 'talents'].includes(page) ? (
             <section className="pa-card">
               <h1>Access restricted</h1>
-              <p className="pa-meta">Sponsor reporter accounts can only access Overview, Courses, Sponsorships, Opportunities, and Talents.</p>
+              <p className="pa-meta">Sponsor reporter accounts can only access Overview, Courses, Sponsorships, Sponsored Talents, Opportunities, and Talents.</p>
             </section>
           ) : page === 'admins' ? (
             <AdminAccounts call={call} operatorId={profile.id} />

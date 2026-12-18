@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsBoolean,
@@ -216,10 +217,53 @@ export class AddSponsoredCandidateDto {
   notes?: string;
 }
 
+export class BulkAddSponsoredCandidatesDto {
+  @ApiProperty({ description: 'Cohort UUID belonging to one of the sponsored programs' })
+  @IsUUID()
+  cohortId!: string;
+
+  @ApiProperty({ type: [String], description: 'One or more Talent user UUIDs to link to this sponsorship' })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @IsUUID('4', { each: true })
+  userIds!: string[];
+
+  @ApiPropertyOptional({ example: '18-24' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  ageBand?: string;
+
+  @ApiPropertyOptional({ maxLength: 500 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  notes?: string;
+}
+
 export class UpdateSponsoredCandidateDto {
-  @ApiProperty({ enum: ['ENROLLED', 'IN_PROGRESS', 'COMPLETED'] })
+  @ApiPropertyOptional({ enum: ['ENROLLED', 'IN_PROGRESS', 'COMPLETED'] })
+  @IsOptional()
   @IsEnum(['ENROLLED', 'IN_PROGRESS', 'COMPLETED'])
-  status!: 'ENROLLED' | 'IN_PROGRESS' | 'COMPLETED';
+  status?: 'ENROLLED' | 'IN_PROGRESS' | 'COMPLETED';
+
+  @ApiPropertyOptional({ example: '18-24' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  ageBand?: string;
+
+  @ApiPropertyOptional({ maxLength: 500 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  notes?: string;
+
+  @ApiPropertyOptional({ description: 'Reassign cohort UUID within the sponsorship programs' })
+  @IsOptional()
+  @IsUUID()
+  cohortId?: string;
 }
 
 export class UpdateSponsorVisibilityDto {

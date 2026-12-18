@@ -1,14 +1,15 @@
 import { BRAND_NAME } from '../brand';
-import { IsIn, IsOptional } from 'class-validator';
+import { IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { AdminPageQuery } from '../platform-admin/admin-page.dto';
-import { Body, Controller, Get, Header, Req, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Req, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiForbiddenResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { AdminRequest, IsolatedAdminGuard, ReportingAdminGuard, SuperAdminGuard } from '../platform-admin/platform-admin.module';
 import {
   AddSponsoredCandidateDto,
+  BulkAddSponsoredCandidatesDto,
   ConfirmSponsorshipPaymentDto,
   CreateSponsorshipDto,
   UpdateSponsorVisibilityDto,
@@ -161,6 +162,24 @@ class SponsorshipListQuery extends AdminPageQuery {
   status?: string;
 }
 
+class SponsoredRelationsQuery extends AdminPageQuery {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  q?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  sponsorshipId?: string;
+
+  @ApiPropertyOptional({ enum: ['PENDING_APPROVAL', 'UNDER_REVIEW', 'WAITLISTED', 'ENROLLED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED', 'REJECTED', 'WITHDRAWN'] })
+  @IsOptional()
+  @IsIn(['PENDING_APPROVAL', 'UNDER_REVIEW', 'WAITLISTED', 'ENROLLED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED', 'REJECTED', 'WITHDRAWN'])
+  status?: string;
+}
+
 @Controller('admin/sponsorships')
 @UseGuards(ReportingAdminGuard)
 @ApiTags('DBI Admin')
@@ -172,6 +191,17 @@ export class AdminSponsorshipsController {
   @Get()
   @Header('Cache-Control', 'private, no-store')
   list(@Query() page: SponsorshipListQuery) { return this.sponsorships.listForAdmin(page.status, page.offset, page.limit); }
+
+  @Get('relations')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'List all Talent-to-Sponsorship relations (DBI Admin / Sponsor Reporter)' })
+  relations(@Query() query: SponsoredRelationsQuery) {
+    return this.sponsorships.listAllSponsoredRelations(
+      { q: query.q, sponsorshipId: query.sponsorshipId, status: query.status },
+      query.offset,
+      query.limit,
+    );
+  }
 
   @Post()
   @UseGuards(IsolatedAdminGuard)
@@ -228,6 +258,31 @@ export class AdminSponsorshipsController {
   @Header('Cache-Control', 'private, no-store')
   nominate(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: AddSponsoredCandidateDto) {
     return this.sponsorships.addCandidate({ adminId: request.admin.id }, id, body);
+  }
+
+  @Post(':id/candidates/bulk')
+  @UseGuards(IsolatedAdminGuard)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Bulk link selected talents to a sponsorship cohort (DBI Admin)' })
+  bulkNominate(
+    @Req() request: AdminRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: BulkAddSponsoredCandidatesDto,
+  ) {
+    return this.sponsorships.bulkAddCandidates(request.admin.id, id, body);
+  }
+
+  @Delete(':id/candidates/:enrollmentId')
+  @UseGuards(IsolatedAdminGuard)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Unlink a talent from a sponsorship (DBI Admin)' })
+  unlinkCandidate(
+    @Req() request: AdminRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+    @Query('removeEnrollment') removeEnrollment?: string,
+  ) {
+    return this.sponsorships.unlinkCandidate(request.admin.id, id, enrollmentId, removeEnrollment === 'true');
   }
 
   @Patch(':id/candidates/:enrollmentId')
