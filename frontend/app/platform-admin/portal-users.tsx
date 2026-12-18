@@ -90,6 +90,59 @@ export function UserDirectory({ call }: { call: AdminCall }) {
   );
 }
 
+export function PasswordField({
+  label,
+  name,
+  minLength,
+  maxLength,
+  autoComplete,
+  required = true,
+}: {
+  label: string;
+  name: string;
+  minLength?: number;
+  maxLength?: number;
+  autoComplete: string;
+  required?: boolean;
+}) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <label>
+      {label}
+      <span className="pa-password-wrap">
+        <input
+          name={name}
+          type={visible ? 'text' : 'password'}
+          minLength={minLength}
+          maxLength={maxLength}
+          autoComplete={autoComplete}
+          required={required}
+        />
+        <button
+          type="button"
+          className="pa-password-toggle"
+          aria-label={(visible ? 'Hide ' : 'Show ') + label.toLowerCase()}
+          aria-pressed={visible}
+          onClick={() => setVisible((current) => !current)}
+        >
+          {visible ? (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+              <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+              <line x1="1" y1="1" x2="23" y2="23" />
+            </svg>
+          ) : (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+          )}
+        </button>
+      </span>
+    </label>
+  );
+}
+
 export function DirectPasswordForm({
   targetLabel,
   pending,
@@ -117,8 +170,8 @@ export function DirectPasswordForm({
   }
   return (
     <form method="post" onSubmit={handleSubmit} aria-label={'Set password for ' + targetLabel}>
-      <label>New password<input name="password" type="password" minLength={12} maxLength={128} autoComplete="new-password" required /></label>
-      <label>Confirm password<input name="confirmPassword" type="password" minLength={12} maxLength={128} autoComplete="new-password" required /></label>
+      <PasswordField label="New password" name="password" minLength={12} maxLength={128} autoComplete="new-password" />
+      <PasswordField label="Confirm password" name="confirmPassword" minLength={12} maxLength={128} autoComplete="new-password" />
       {mismatch && <p role="alert">{mismatch}</p>}
       <button disabled={pending}>Save new password</button>
       {onCancel && <button type="button" disabled={pending} onClick={onCancel}>Cancel</button>}
