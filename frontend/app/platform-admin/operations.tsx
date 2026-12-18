@@ -618,7 +618,17 @@ function LocationFields({
   );
 }
 
-type Program = { id: string; title: string; cohorts: { id: string; title: string; startDate: string; status: string; capacity?: number; eligibility?: string }[] };
+type Program = {
+  id: string;
+  slug?: string;
+  title: string;
+  description?: string;
+  level?: string;
+  imageUrl?: string | null;
+  isActive?: boolean;
+  categories?: { id: string; name: string }[];
+  cohorts: { id: string; title: string; startDate: string; endDate?: string | null; state?: string; lga?: string; status: string; capacity?: number; eligibility?: string }[];
+};
 
 type CourseRequest = { id: string; status: string; cohort: string; name?: string; email: string; eligibility?: string; capacity: number };
 
@@ -726,151 +736,387 @@ function CourseRequests({ call, programs, reloadPrograms }: { call: AdminCall; p
   );
 }
 
-function Programs({ call }: { call: AdminCall }) {
+function Programs({ call, readOnly = false }: { call: AdminCall; readOnly?: boolean }) {
   const programs = useResource<Program[]>(call, '/programs');
   const categories = useResource<Category[]>(call, '/categories');
   const work = useWork();
   const [selected, setSelected] = useState('');
+  const [editingId, setEditingId] = useState('');
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'archived'>('all');
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [newPhotoUrl, setNewPhotoUrl] = useState('');
+  const [editPhotoUrl, setEditPhotoUrl] = useState('');
+
+  const filteredPrograms = (programs.data ?? []).filter((row) => {
+    const active = row.isActive !== false;
+    if (statusFilter === 'active' && !active) return false;
+    if (statusFilter === 'archived' && active) return false;
+    if (categoryFilter && !row.categories?.some((c) => c.id === categoryFilter)) return false;
+    if (query.trim()) {
+      const needle = query.trim().toLowerCase();
+      const hit = row.title.toLowerCase().includes(needle) || (row.slug?.toLowerCase().includes(needle) ?? false);
+      if (!hit) return false;
+    }
+    return true;
+  });
 
   return (
     <div className="pa-stack">
       <div className="pa-page-head">
         <div>
-          <h1>Programs and cohorts</h1>
-          <p className="pa-page-sub">Create multi-category courses and schedule dated regional cohorts.</p>
+          <h1>Courses</h1>
+          <p className="pa-page-sub">Manage courses, cover photos, categories, and scheduled regional cohorts.</p>
         </div>
       </div>
 
       <StateMessage error={programs.error || categories.error} />
       <StateMessage {...work} />
 
-      <CourseRequests call={call} programs={programs.data ?? []} reloadPrograms={programs.reload} />
+      {!readOnly && <CourseRequests call={call} programs={programs.data ?? []} reloadPrograms={programs.reload} />}
 
-      <div className="pa-split">
+      <div className={readOnly ? 'pa-stack' : 'pa-split'}>
         <section className="pa-card">
           <div className="pa-card-head">
-            <h2>Scheduled cohorts</h2>
+            <h2>Course catalogue ({filteredPrograms.length})</h2>
+          </div>
+          <div className="pa-filter-row" style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
+            <label style={{ flex: '1 1 200px', marginBottom: 0 }}>
+              Search courses
+              <input
+                type="search"
+                value={query}
+                placeholder="Title or code"
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </label>
+            <label style={{ flex: '0 1 180px', marginBottom: 0 }}>
+              Category
+              <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
+                <option value="">All categories</option>
+                {(categories.data ?? []).map((cat) => (
+                  <option key={cat.id} value={cat.id}>{cat.name}</option>
+                ))}
+              </select>
+            </label>
+            <label style={{ flex: '0 1 150px', marginBottom: 0 }}>
+              Status
+              <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as 'all' | 'active' | 'archived')}>
+                <option value="all">All</option>
+                <option value="active">Active</option>
+                <option value="archived">Archived</option>
+              </select>
+            </label>
           </div>
           {!programs.data && !programs.error ? (
             <TableSkeleton rows={4} />
-          ) : !programs.data?.length ? (
-            <div className="pa-empty">No programs created yet.</div>
+          ) : !filteredPrograms.length ? (
+            <div className="pa-empty">No courses match your filters.</div>
           ) : (
             <div className="pa-stack">
-              {programs.data.map((row) => (
-                <div key={row.id} style={{ borderBottom: '1px solid var(--border)', paddingBottom: '1rem' }}>
-                  <h3 style={{ marginBottom: '0.65rem' }}>{row.title}</h3>
-                  {row.cohorts.length ? (
-                    <div className="pa-table-wrap">
-                      <table className="pa-table">
-                        <thead>
-                          <tr>
-                            <th>Cohort</th>
-                            <th>Start date</th>
-                            <th>Status</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {row.cohorts.map((cohort) => (
-                            <tr key={cohort.id}>
-                              <td><strong>{cohort.title}</strong></td>
-                              <td>{cohort.startDate}</td>
-                              <td><span className={statusPillClass(cohort.status)}>{cohort.status}</span></td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+              {filteredPrograms.map((row) => {
+                const editing = editingId === row.id;
+                const active = row.isActive !== false;
+                return (
+                  <div key={row.id} style={{ borderBottom: '1px solid var(--border)', paddingBottom: '1rem' }}>
+                    <div className="pa-card-head" style={{ alignItems: 'flex-start', gap: '0.75rem', paddingBottom: '0.5rem' }}>
+                      <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-start' }}>
+                        {row.imageUrl && (
+                          <img
+                            src={row.imageUrl}
+                            alt={row.title}
+                            style={{ width: 64, height: 48, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border)', flexShrink: 0 }}
+                          />
+                        )}
+                        <div>
+                          <h3 style={{ marginBottom: '0.25rem' }}>{row.title}</h3>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', alignItems: 'center' }}>
+                            {row.slug && <span className="pa-meta">{row.slug}</span>}
+                            {row.level && <span className="pa-pill pa-pill-navy">{row.level}</span>}
+                            <span className={active ? 'pa-pill pa-pill-teal' : 'pa-pill'}>{active ? 'Active' : 'Archived'}</span>
+                            {row.categories?.map((cat) => (
+                              <span key={cat.id} className="pa-pill">{cat.name}</span>
+                            ))}
+                          </div>
+                          {row.description && <p className="pa-meta" style={{ marginTop: '0.35rem' }}>{row.description}</p>}
+                        </div>
+                      </div>
+                      {!readOnly && (
+                        <div className="actions" style={{ flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            className="pa-btn-secondary pa-btn-sm"
+                            onClick={() => {
+                              if (editing) {
+                                setEditingId('');
+                              } else {
+                                setEditingId(row.id);
+                                setEditPhotoUrl(row.imageUrl ?? '');
+                              }
+                            }}
+                          >
+                            {editing ? 'Close' : 'Edit'}
+                          </button>
+                          <button
+                            type="button"
+                            className="pa-btn-secondary pa-btn-sm"
+                            disabled={work.busy}
+                            onClick={() => {
+                              if (!window.confirm('Remove or archive "' + row.title + '"? Unused courses are deleted; courses with enrollments or sponsorships are archived.')) return;
+                              void work.run(async () => {
+                                const res = await call<{ deleted: boolean; archived: boolean }>('/programs/' + row.id, undefined, 'DELETE');
+                                if (editingId === row.id) setEditingId('');
+                                await programs.reload();
+                                if (res.archived) {
+                                  window.alert('Course archived because it has existing enrollments or sponsorships.');
+                                }
+                              }, 'Course updated.');
+                            }}
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      )}
                     </div>
-                  ) : (
-                    <p className="pa-meta">No cohorts scheduled.</p>
-                  )}
-                </div>
-              ))}
+
+                    {!readOnly && editing && (
+                      <form
+                        method="post"
+                        onSubmit={(event) =>
+                          submit(
+                            event,
+                            work,
+                            async (data) => {
+                              const categoryIds = data.getAll('categoryIds').map(String);
+                              if (!categoryIds.length) throw new Error('Select at least one category.');
+                              await call(
+                                '/programs/' + row.id,
+                                {
+                                  title: text(data, 'title'),
+                                  description: text(data, 'description'),
+                                  level: text(data, 'level'),
+                                  imageUrl: text(data, 'imageUrl'),
+                                  categoryIds,
+                                  isActive: data.has('isActive'),
+                                },
+                                'PATCH',
+                              );
+                              setEditingId('');
+                              await programs.reload();
+                            },
+                            'Course updated.',
+                          )
+                        }
+                        key={row.id + '-' + row.title + '-' + (row.imageUrl ?? '')}
+                        className="pa-card"
+                        style={{ marginBottom: '0.75rem', padding: '1rem', boxShadow: 'none' }}
+                      >
+                        <label>Course title<input name="title" required minLength={3} maxLength={160} defaultValue={row.title} /></label>
+                        <label>Description<textarea name="description" required minLength={10} maxLength={1000} defaultValue={row.description ?? ''} /></label>
+                        <label>
+                          Level
+                          <select name="level" defaultValue={row.level ?? 'FOUNDATION'}>
+                            <option value="FOUNDATION">FOUNDATION</option>
+                            <option value="INTERMEDIATE">INTERMEDIATE</option>
+                            <option value="ADVANCED">ADVANCED</option>
+                          </select>
+                        </label>
+                        <label>
+                          Cover photo URL
+                          <input
+                            name="imageUrl"
+                            maxLength={500}
+                            placeholder="https://..."
+                            value={editPhotoUrl}
+                            onChange={(event) => setEditPhotoUrl(event.target.value)}
+                          />
+                        </label>
+                        {editPhotoUrl.trim() && (
+                          <div style={{ marginBottom: '0.5rem' }}>
+                            <img src={editPhotoUrl.trim()} alt="Course cover preview" style={{ maxWidth: 220, maxHeight: 130, borderRadius: 8, border: '1px solid var(--border)', objectFit: 'cover' }} />
+                          </div>
+                        )}
+                        <fieldset>
+                          <legend>Categories</legend>
+                          <div className="checks">
+                            {(categories.data ?? []).map((cat) => (
+                              <label key={cat.id} className="choice">
+                                <input
+                                  type="checkbox"
+                                  name="categoryIds"
+                                  value={cat.id}
+                                  defaultChecked={row.categories?.some((item) => item.id === cat.id)}
+                                />
+                                <span>{cat.name}</span>
+                              </label>
+                            ))}
+                          </div>
+                        </fieldset>
+                        <label className="choice">
+                          <input type="checkbox" name="isActive" defaultChecked={active} />
+                          <span>Course active in catalogue</span>
+                        </label>
+                        <button disabled={work.busy}>Save course changes</button>
+                      </form>
+                    )}
+
+                    {row.cohorts.length ? (
+                      <div className="pa-table-wrap">
+                        <table className="pa-table">
+                          <thead>
+                            <tr>
+                              <th>Cohort</th>
+                              <th>Location</th>
+                              <th>Start date</th>
+                              <th>Status</th>
+                              {!readOnly && <th>Actions</th>}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {row.cohorts.map((cohort) => (
+                              <tr key={cohort.id}>
+                                <td><strong>{cohort.title}</strong></td>
+                                <td>{cohort.lga && cohort.state ? `${cohort.lga}, ${cohort.state}` : cohort.state || '—'}</td>
+                                <td>{cohort.startDate}</td>
+                                <td><span className={statusPillClass(cohort.status)}>{cohort.status}</span></td>
+                                {!readOnly && (
+                                  <td>
+                                    <button
+                                      type="button"
+                                      className="pa-btn-secondary pa-btn-sm"
+                                      disabled={work.busy}
+                                      onClick={() => {
+                                        if (!window.confirm('Delete cohort "' + cohort.title + '"?')) return;
+                                        void work.run(async () => {
+                                          await call('/programs/cohorts/' + cohort.id, undefined, 'DELETE');
+                                          await programs.reload();
+                                        }, 'Cohort deleted.');
+                                      }}
+                                    >
+                                      Delete
+                                    </button>
+                                  </td>
+                                )}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <p className="pa-meta">No cohorts scheduled.</p>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </section>
 
-        <div className="pa-stack">
-          <section className="pa-card">
-            <div className="pa-card-head">
-              <h2>Add a program</h2>
-            </div>
-            <form
-              method="post"
-              onSubmit={(event) =>
-                submit(event, work, async (data) => {
-                  const categoryIds = data.getAll('categoryIds');
-                  if (!categoryIds.length) throw new Error('Select at least one category.');
-                  await call('/programs', { title: text(data, 'title'), description: text(data, 'description'), level: text(data, 'level'), categoryIds });
-                  await programs.reload();
-                })
-              }
-            >
-              <label>Program title<input name="title" required minLength={3} maxLength={160} /></label>
-              <label>Description<textarea name="description" required minLength={10} maxLength={1000} /></label>
-              <label>
-                Level
-                <select name="level">
-                  <option>FOUNDATION</option>
-                  <option>INTERMEDIATE</option>
-                  <option>ADVANCED</option>
-                </select>
-              </label>
-              <CategoryChoices rows={categories.data ?? []} />
-              <button disabled={work.busy}>Create program</button>
-            </form>
-          </section>
+        {!readOnly && (
+          <div className="pa-stack">
+            <section className="pa-card">
+              <div className="pa-card-head">
+                <h2>Add a course</h2>
+              </div>
+              <form
+                method="post"
+                onSubmit={(event) =>
+                  submit(event, work, async (data) => {
+                    const categoryIds = data.getAll('categoryIds');
+                    if (!categoryIds.length) throw new Error('Select at least one category.');
+                    await call('/programs', {
+                      title: text(data, 'title'),
+                      description: text(data, 'description'),
+                      level: text(data, 'level'),
+                      imageUrl: text(data, 'imageUrl') || undefined,
+                      categoryIds,
+                    });
+                    setNewPhotoUrl('');
+                    await programs.reload();
+                  }, 'Course created.')
+                }
+              >
+                <label>Course title<input name="title" required minLength={3} maxLength={160} /></label>
+                <label>Description<textarea name="description" required minLength={10} maxLength={1000} /></label>
+                <label>
+                  Level
+                  <select name="level">
+                    <option>FOUNDATION</option>
+                    <option>INTERMEDIATE</option>
+                    <option>ADVANCED</option>
+                  </select>
+                </label>
+                <label>
+                  Cover photo URL
+                  <input
+                    name="imageUrl"
+                    maxLength={500}
+                    placeholder="https://..."
+                    value={newPhotoUrl}
+                    onChange={(event) => setNewPhotoUrl(event.target.value)}
+                  />
+                </label>
+                {newPhotoUrl.trim() && (
+                  <div style={{ marginBottom: '0.5rem' }}>
+                    <img src={newPhotoUrl.trim()} alt="New course cover preview" style={{ maxWidth: 220, maxHeight: 130, borderRadius: 8, border: '1px solid var(--border)', objectFit: 'cover' }} />
+                  </div>
+                )}
+                <CategoryChoices rows={categories.data ?? []} />
+                <button disabled={work.busy}>Create course</button>
+              </form>
+            </section>
 
-          <section className="pa-card">
-            <div className="pa-card-head">
-              <h2>Schedule a cohort</h2>
-            </div>
-            <form
-              method="post"
-              onSubmit={(event) =>
-                submit(event, work, async (data) => {
-                  await call('/programs/' + selected + '/cohorts', {
-                    title: text(data, 'title'),
-                    startDate: text(data, 'startDate'),
-                    endDate: text(data, 'endDate') || undefined,
-                    state: text(data, 'state'),
-                    lga: text(data, 'lga'),
-                    venue: text(data, 'venue') || undefined,
-                    capacity: Number(data.get('capacity')),
-                    eligibility: text(data, 'eligibility') || undefined,
-                    enrollmentOpensAt: text(data, 'opens') ? new Date(text(data, 'opens')).toISOString() : undefined,
-                    enrollmentClosesAt: text(data, 'closes') ? new Date(text(data, 'closes')).toISOString() : undefined,
-                  });
-                  await programs.reload();
-                })
-              }
-            >
-              <label>
-                Program
-                <select required value={selected} onChange={(event) => setSelected(event.target.value)}>
-                  <option value="">Select a program</option>
-                  {programs.data?.map((row) => (
-                    <option key={row.id} value={row.id}>{row.title}</option>
-                  ))}
-                </select>
-              </label>
-              <label>Cohort title<input name="title" required minLength={3} maxLength={160} /></label>
-              <div className="pa-filter-row">
-                <label>Start date<input name="startDate" type="date" required /></label>
-                <label>End date<input name="endDate" type="date" /></label>
+            <section className="pa-card">
+              <div className="pa-card-head">
+                <h2>Schedule a cohort</h2>
               </div>
-              <LocationFields required />
-              <div className="pa-filter-row">
-                <label>Venue<input name="venue" maxLength={200} /></label>
-                                <label>Capacity<input name="capacity" type="number" defaultValue={50} min={1} max={5000} required /></label>
-                <label>Eligibility requirements<textarea name="eligibility" maxLength={1000} /></label>
-                <label>Enrollment opens<input name="opens" type="datetime-local" /></label>
-                <label>Enrollment closes<input name="closes" type="datetime-local" /></label>
-              </div>
-              <button disabled={work.busy}>Schedule cohort</button>
-            </form>
-          </section>
-        </div>
+              <form
+                method="post"
+                onSubmit={(event) =>
+                  submit(event, work, async (data) => {
+                    await call('/programs/' + selected + '/cohorts', {
+                      title: text(data, 'title'),
+                      startDate: text(data, 'startDate'),
+                      endDate: text(data, 'endDate') || undefined,
+                      state: text(data, 'state'),
+                      lga: text(data, 'lga'),
+                      venue: text(data, 'venue') || undefined,
+                      capacity: Number(data.get('capacity')),
+                      eligibility: text(data, 'eligibility') || undefined,
+                      enrollmentOpensAt: text(data, 'opens') ? new Date(text(data, 'opens')).toISOString() : undefined,
+                      enrollmentClosesAt: text(data, 'closes') ? new Date(text(data, 'closes')).toISOString() : undefined,
+                    });
+                    await programs.reload();
+                  })
+                }
+              >
+                <label>
+                  Course
+                  <select required value={selected} onChange={(event) => setSelected(event.target.value)}>
+                    <option value="">Select a course</option>
+                    {programs.data?.map((row) => (
+                      <option key={row.id} value={row.id}>{row.title}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>Cohort title<input name="title" required minLength={3} maxLength={160} /></label>
+                <div className="pa-filter-row">
+                  <label>Start date<input name="startDate" type="date" required /></label>
+                  <label>End date<input name="endDate" type="date" /></label>
+                </div>
+                <LocationFields required />
+                <div className="pa-filter-row">
+                  <label>Venue<input name="venue" maxLength={200} /></label>
+                  <label>Capacity<input name="capacity" type="number" defaultValue={50} min={1} max={5000} required /></label>
+                  <label>Eligibility requirements<textarea name="eligibility" maxLength={1000} /></label>
+                  <label>Enrollment opens<input name="opens" type="datetime-local" /></label>
+                  <label>Enrollment closes<input name="closes" type="datetime-local" /></label>
+                </div>
+                <button disabled={work.busy}>Schedule cohort</button>
+              </form>
+            </section>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -878,18 +1124,21 @@ function Programs({ call }: { call: AdminCall }) {
 
 type Shortlist = { applicants: { applicationId: string; displayName: string | null; status: string; skills: { skillId: string; name: string }[] }[] };
 
-function Opportunities({ call }: { call: AdminCall }) {
+function Opportunities({ call, readOnly = false }: { call: AdminCall; readOnly?: boolean }) {
   const rows = useAdminList<{ id: string; title: string; type: string }>(call, '/opportunities');
   const categories = useResource<Category[]>(call, '/categories');
   const work = useWork();
   const [selection, setSelection] = useState('');
-  const shortlist = useResource<Shortlist>(call, selection ? '/opportunities/' + selection + '/applicants' : null);
+  const shortlist = useResource<Shortlist>(call, !readOnly && selection ? '/opportunities/' + selection + '/applicants' : null);
 
   return (
     <div className="pa-stack">
       <div className="pa-page-head">
         <div>
-          <h1>Platform opportunities</h1>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+            <h1>Platform opportunities</h1>
+            <span className="pa-pill pa-pill-gold">Coming soon</span>
+          </div>
           <p className="pa-page-sub">Publish multi-category roles and inspect consenting applicants with verified Passport skills.</p>
         </div>
       </div>
@@ -897,7 +1146,7 @@ function Opportunities({ call }: { call: AdminCall }) {
       <StateMessage error={rows.error || categories.error || shortlist.error} />
       <StateMessage {...work} />
 
-      <div className="pa-split">
+      <div className={readOnly ? 'pa-stack' : 'pa-split'}>
         <div className="pa-stack">
           <section className="pa-card">
             <div className="pa-card-head">
@@ -914,7 +1163,7 @@ function Opportunities({ call }: { call: AdminCall }) {
                     <tr>
                       <th>Opportunity</th>
                       <th>Type</th>
-                      <th>Applicants</th>
+                      {!readOnly && <th>Applicants</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -922,16 +1171,18 @@ function Opportunities({ call }: { call: AdminCall }) {
                       <tr key={row.id} className={selection === row.id ? 'selected' : undefined}>
                         <td><strong>{row.title}</strong></td>
                         <td><span className="pa-pill pa-pill-navy">{row.type}</span></td>
-                        <td>
-                          <button
-                            type="button"
-                            className="pa-btn-secondary pa-btn-sm"
-                            aria-label={'View applicants for ' + row.title}
-                            onClick={() => setSelection(row.id)}
-                          >
-                            Applicants
-                          </button>
-                        </td>
+                        {!readOnly && (
+                          <td>
+                            <button
+                              type="button"
+                              className="pa-btn-secondary pa-btn-sm"
+                              aria-label={'View applicants for ' + row.title}
+                              onClick={() => setSelection(row.id)}
+                            >
+                              Applicants
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -941,7 +1192,8 @@ function Opportunities({ call }: { call: AdminCall }) {
             <PageNavigation {...rows} setOffset={(offset) => { setSelection(''); rows.setOffset(offset); }} />
           </section>
 
-          <section className="pa-card">
+          {!readOnly && (
+            <section className="pa-card">
             <div className="pa-card-head">
               <h2>Applicants</h2>
             </div>
@@ -1003,12 +1255,14 @@ function Opportunities({ call }: { call: AdminCall }) {
               )
             ) : null}
           </section>
+          )}
         </div>
 
-        <section className="pa-card">
-          <div className="pa-card-head">
-            <h2>Post an opportunity</h2>
-          </div>
+        {!readOnly && (
+          <section className="pa-card">
+            <div className="pa-card-head">
+              <h2>Post an opportunity</h2>
+            </div>
           <form
             method="post"
             onSubmit={(event) =>
@@ -1049,6 +1303,7 @@ function Opportunities({ call }: { call: AdminCall }) {
             <button disabled={work.busy}>Post opportunity</button>
           </form>
         </section>
+        )}
       </div>
     </div>
   );
@@ -1839,11 +2094,11 @@ export default function Operations({
     case 'categories':
       return <Categories call={call} />;
     case 'programs':
-      return <Programs call={call} />;
+      return <Programs call={call} readOnly={readOnly} />;
     case 'sponsorships':
       return <Sponsorships call={call} sponsorshipId={sponsorshipId} readOnly={readOnly} superAdmin={superAdmin} />;
     case 'opportunities':
-      return <Opportunities call={call} />;
+      return <Opportunities call={call} readOnly={readOnly} />;
     case 'talents':
       return <Talents call={call} />;
     case 'audit':

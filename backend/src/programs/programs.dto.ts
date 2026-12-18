@@ -5,6 +5,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsIn,
   IsDateString,
   Matches,
@@ -102,6 +103,12 @@ export class CreateProgramDto {
   @IsIn(['FOUNDATION', 'INTERMEDIATE', 'ADVANCED'])
   level?: string;
 
+  @ApiPropertyOptional({ maxLength: 500 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  imageUrl?: string;
+
   @ApiProperty({ description: 'One or more category UUIDs across Telecomms, Tech, or ICT', type: [String] })
   @IsArray()
   @ArrayMinSize(1)
@@ -161,3 +168,43 @@ export class EnrollmentQueueQuery extends AdminPageQuery {
 }
 export class UpdateCohortDto extends PartialType(PickType(InitialCohortDto,
   ['capacity', 'eligibility', 'enrollmentOpensAt', 'enrollmentClosesAt', 'status', 'venue'] as const)) {}
+
+export class UpdateProgramDto {
+  @ApiPropertyOptional({ maxLength: 160 })
+  @IsOptional()
+  @IsString()
+  @MinLength(3)
+  @MaxLength(160)
+  title?: string;
+
+  @ApiPropertyOptional({ maxLength: 1000 })
+  @IsOptional()
+  @IsString()
+  @MinLength(10)
+  @MaxLength(1000)
+  description?: string;
+
+  @ApiPropertyOptional({ enum: ['FOUNDATION', 'INTERMEDIATE', 'ADVANCED'] })
+  @IsOptional()
+  @IsIn(['FOUNDATION', 'INTERMEDIATE', 'ADVANCED'])
+  level?: string;
+
+  @ApiPropertyOptional({ maxLength: 500 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  imageUrl?: string;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(10)
+  @IsUUID('4', { each: true })
+  categoryIds?: string[];
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}

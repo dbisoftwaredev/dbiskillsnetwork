@@ -10,12 +10,13 @@ import {
   programCohorts,
   programEnrollments,
   programs,
+  sponsorshipPrograms,
   sponsorships,
   userProfiles,
   users,
   workflowNotifications,
 } from '../schema';
-import { CreateProgramDto, DecideEnrollmentDto, EnrollCourseDto, InitialCohortDto, UpdateCohortDto } from './programs.dto';
+import { CreateProgramDto, DecideEnrollmentDto, EnrollCourseDto, InitialCohortDto, UpdateCohortDto, UpdateProgramDto } from './programs.dto';
 
 import { canChangeEnrollment, SEAT_STATUSES } from './enrollment.policy';
 
@@ -204,6 +205,7 @@ export class ProgramsService {
           title: input.title.trim(),
           description: input.description.trim(),
           level: input.level ?? 'FOUNDATION',
+          imageUrl: input.imageUrl?.trim() || null,
           createdByAdminId: adminId,
         })
         .returning();
@@ -238,6 +240,129 @@ export class ProgramsService {
       }, tx);
 
       return created;
+    });
+  }
+
+  async updateProgram(adminId: string, programId: string, input: UpdateProgramDto) {
+    const hasAny =
+      input.title !== undefined ||
+      input.description !== undefined ||
+      input.level !== undefined ||
+      input.imageUrl !== undefined ||
+      input.categoryIds !== undefined ||
+      input.isActive !== undefined;
+    if (!hasAny) {
+      throw new BadRequestException('Provide at least one course field to update');
+    }
+
+    let uniqueCatIds: string[] | undefined;
+    if (input.categoryIds !== undefined) {
+      uniqueCatIds = Array.from(new Set(input.categoryIds));
+      const validCats = await this.database.db
+        .select({ id: categories.id })
+        .from(categories)
+        .where(and(inArray(categories.id, uniqueCatIds), eq(categories.isActive, true)));
+      if (validCats.length !== uniqueCatIds.length) {
+        throw new BadRequestException('One or more categoryIds do not exist');
+      }
+    }
+
+    return this.database.db.transaction(async (tx) => {
+      const [existing] = await tx.select().from(programs).where(eq(programs.id, programId)).for('update');
+      if (!existing) throw new NotFoundException('Course not found');
+
+      const updates: Partial<typeof programs.$inferInsert> = { updatedAt: new Date() };
+      if (input.title !== undefined) updates.title = input.title.trim();
+      if (input.description !== undefined) updates.description = input.description.trim();
+      if (input.level !== undefined) updates.level = input.level;
+      if (input.imageUrl !== undefined) updates.imageUrl = input.imageUrl.trim() || null;
+      if (input.isActive !== undefined) updates.isActive = input.isActive;
+
+      const [updated] = await tx.update(programs).set(updates).where(eq(programs.id, programId)).returning();
+
+      if (uniqueCatIds !== undefined) {
+        await tx.delete(programCategories).where(eq(programCategories.programId, programId));
+        for (const categoryId of uniqueCatIds) {
+          await tx.insert(programCategories).values({ programId, categoryId }).onConflictDoNothing();
+        }
+      }
+
+      await this.audit.record({
+        actorAdminId: adminId,
+        action: 'PROGRAM_UPDATED',
+        targetType: 'PROGRAM',
+        targetId: programId,
+        metadata: { updatedFields: Object.keys(updates).filter((field) => field !== 'updatedAt') },
+      }, tx);
+
+      return updated;
+    });
+  }
+
+  async deleteProgram(adminId: string, programId: string) {
+    return this.database.db.transaction(async (tx) => {
+      const [existing] = await tx.select().from(programs).where(eq(programs.id, programId)).for('update');
+      if (!existing) throw new NotFoundException('Course not found');
+
+      const [linkedSponsorship] = await tx
+        .select({ id: sponsorshipPrograms.id })
+        .from(sponsorshipPrograms)
+        .where(eq(sponsorshipPrograms.programId, programId))
+        .limit(1);
+
+      const [linkedEnrollment] = await tx
+        .select({ id: programEnrollments.id })
+        .from(programEnrollments)
+        .innerJoin(programCohorts, eq(programEnrollments.cohortId, programCohorts.id))
+        .where(eq(programCohorts.programId, programId))
+        .limit(1);
+
+      if (!linkedSponsorship && !linkedEnrollment) {
+        await tx.delete(programs).where(eq(programs.id, programId));
+        await this.audit.record({
+          actorAdminId: adminId,
+          action: 'PROGRAM_DELETED',
+          targetType: 'PROGRAM',
+          targetId: programId,
+          metadata: { deleted: true, archived: false },
+        }, tx);
+        return { deleted: true, archived: false, id: programId };
+      }
+
+      await tx.update(programs).set({ isActive: false, updatedAt: new Date() }).where(eq(programs.id, programId));
+      await this.audit.record({
+        actorAdminId: adminId,
+        action: 'PROGRAM_ARCHIVED',
+        targetType: 'PROGRAM',
+        targetId: programId,
+        metadata: { deleted: false, archived: true },
+      }, tx);
+      return { deleted: false, archived: true, id: programId };
+    });
+  }
+
+  async deleteCohort(adminId: string, cohortId: string) {
+    return this.database.db.transaction(async (tx) => {
+      const [cohort] = await tx.select().from(programCohorts).where(eq(programCohorts.id, cohortId)).for('update');
+      if (!cohort) throw new NotFoundException('Cohort not found');
+
+      const [enrollment] = await tx
+        .select({ id: programEnrollments.id })
+        .from(programEnrollments)
+        .where(eq(programEnrollments.cohortId, cohortId))
+        .limit(1);
+      if (enrollment) {
+        throw new ConflictException('Cannot remove a cohort that already has enrolled learners');
+      }
+
+      await tx.delete(programCohorts).where(eq(programCohorts.id, cohortId));
+      await this.audit.record({
+        actorAdminId: adminId,
+        action: 'COHORT_DELETED',
+        targetType: 'PROGRAM_COHORT',
+        targetId: cohortId,
+      }, tx);
+      return { deleted: true, id: cohortId };
     });
   }
 
