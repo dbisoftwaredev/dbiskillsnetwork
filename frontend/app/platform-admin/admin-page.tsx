@@ -625,7 +625,7 @@ function ConsoleSkeleton({ page }: { page: Exclude<Page, PublicPage> }) {
   );
 }
 
-function Console({ page, sponsorshipId, userId }: { page: Exclude<Page, PublicPage>; sponsorshipId?: string; userId?: string }) {
+function Console({ page, sponsorshipId, courseId, userId }: { page: Exclude<Page, PublicPage>; sponsorshipId?: string; courseId?: string; userId?: string }) {
   const [profile, setProfile] = useState<Profile>();
   const [call, setCall] = useState<AdminCall>();
   const [counts, setCounts] = useState<OverviewCounts>();
@@ -770,6 +770,7 @@ function Console({ page, sponsorshipId, userId }: { page: Exclude<Page, PublicPa
               page={page}
               call={call}
               sponsorshipId={sponsorshipId}
+              courseId={courseId}
               readOnly={profile.role === 'SPONSOR_REPORTER'}
               superAdmin={superAdmin}
             />
@@ -786,10 +787,10 @@ function expiresSoon(token: string) {
   return claims.exp * 1000 < Date.now() + 15_000;
 }
 
-export default function AdminPage({ page, sponsorshipId, userId }: { page: Page; sponsorshipId?: string; userId?: string }) {
+export default function AdminPage({ page, sponsorshipId, courseId, userId }: { page: Page; sponsorshipId?: string; courseId?: string; userId?: string }) {
   return page === 'login' || page === 'setup' || page === 'reset-password' ? (
     <AuthForm page={page} />
   ) : (
-    <Console page={page} sponsorshipId={sponsorshipId} userId={userId} />
+    <Console page={page} sponsorshipId={sponsorshipId} courseId={courseId} userId={userId} />
   );
 }

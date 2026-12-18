@@ -737,7 +737,278 @@ function CourseRequests({ call, programs, reloadPrograms }: { call: AdminCall; p
   );
 }
 
-function Programs({ call, readOnly = false }: { call: AdminCall; readOnly?: boolean }) {
+function CourseDetail({
+  call,
+  courseId,
+  readOnly = false,
+}: {
+  call: AdminCall;
+  courseId: string;
+  readOnly?: boolean;
+}) {
+  const programs = useResource<Program[]>(call, '/programs');
+  const categories = useResource<Category[]>(call, readOnly ? null : '/categories');
+  const work = useWork();
+  const [editing, setEditing] = useState(false);
+  const [editPhotoUrl, setEditPhotoUrl] = useState('');
+
+  const course = programs.data?.find((item) => item.id === courseId);
+
+  if (!programs.data && !programs.error) {
+    return (
+      <div className="pa-stack">
+        <a href={adminRoot + '/courses'}>&larr; Back to courses</a>
+        <TableSkeleton rows={4} />
+      </div>
+    );
+  }
+
+  if (programs.error || !course) {
+    return (
+      <div className="pa-stack">
+        <a href={adminRoot + '/courses'}>&larr; Back to courses</a>
+        <StateMessage error={programs.error || 'Course not found.'} />
+      </div>
+    );
+  }
+
+  const active = course.isActive !== false;
+  const activeCohorts = course.cohorts.filter((c) => c.status === 'ACTIVE').length;
+  const totalCapacity = course.cohorts.reduce((sum, c) => sum + (c.capacity ?? 0), 0);
+
+  return (
+    <div className="pa-stack">
+      <div className="pa-page-head">
+        <div>
+          <a href={adminRoot + '/courses'}>&larr; Back to courses</a>
+          <h1 style={{ marginTop: '0.35rem' }}>{course.title}</h1>
+          <p className="pa-page-sub">Course overview, cover photo, taxonomy tags, and scheduled cohorts.</p>
+        </div>
+        {!readOnly && (
+          <div className="actions">
+            <button
+              type="button"
+              className="pa-btn-secondary pa-btn-sm"
+              onClick={() => {
+                if (editing) {
+                  setEditing(false);
+                } else {
+                  setEditing(true);
+                  setEditPhotoUrl(course.imageUrl ?? '');
+                }
+              }}
+            >
+              {editing ? 'Close editor' : 'Edit course'}
+            </button>
+          </div>
+        )}
+      </div>
+
+      <StateMessage {...work} />
+
+      <section className="pa-card">
+        <div className="pa-course-hero">
+          <div className="pa-course-media">
+            {course.imageUrl ? (
+              <img src={course.imageUrl} alt={course.title} className="pa-course-cover" />
+            ) : (
+              <div className="pa-course-cover-empty">
+                <BookIcon />
+                <strong>No cover photo uploaded</strong>
+                <span className="pa-meta" style={{ color: 'rgba(242, 245, 250, 0.8)' }}>
+                  Add a cover photo from the course editor.
+                </span>
+              </div>
+            )}
+          </div>
+          <div className="pa-course-summary">
+            <div className="pa-course-chips">
+              <span className={active ? 'pa-pill pa-pill-teal' : 'pa-pill'}>{active ? 'Active' : 'Archived'}</span>
+              {course.level && <span className="pa-pill pa-pill-navy">{course.level}</span>}
+              {course.slug && <span className="pa-meta">{course.slug}</span>}
+              {course.categories?.map((cat) => (
+                <span key={cat.id} className="pa-pill">{cat.name}</span>
+              ))}
+            </div>
+            <p className="pa-course-desc">
+              {course.description || 'No description provided for this course yet.'}
+            </p>
+            <div className="pa-course-metrics">
+              <div className="pa-course-metric">
+                <div className="pa-course-metric-label">Scheduled cohorts</div>
+                <div className="pa-course-metric-val">{course.cohorts.length}</div>
+              </div>
+              <div className="pa-course-metric">
+                <div className="pa-course-metric-label">Active cohorts</div>
+                <div className="pa-course-metric-val">{activeCohorts}</div>
+              </div>
+              <div className="pa-course-metric">
+                <div className="pa-course-metric-label">Total seat capacity</div>
+                <div className="pa-course-metric-val">{totalCapacity}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {!readOnly && editing && (
+        <section className="pa-card">
+          <div className="pa-card-head">
+            <h2>Edit course details</h2>
+          </div>
+          <form
+            method="post"
+            onSubmit={(event) =>
+              submit(
+                event,
+                work,
+                async (data) => {
+                  const categoryIds = data.getAll('categoryIds').map(String);
+                  if (!categoryIds.length) throw new Error('Select at least one category.');
+                  await call(
+                    '/programs/' + course.id,
+                    {
+                      title: text(data, 'title'),
+                      description: text(data, 'description'),
+                      level: text(data, 'level'),
+                      imageUrl: text(data, 'imageUrl'),
+                      categoryIds,
+                      isActive: data.has('isActive'),
+                    },
+                    'PATCH',
+                  );
+                  setEditing(false);
+                  await programs.reload();
+                },
+                'Course updated.',
+              )
+            }
+            key={course.id + '-' + course.title + '-' + (course.imageUrl ?? '')}
+          >
+            <label>Course title<input name="title" required minLength={3} maxLength={160} defaultValue={course.title} /></label>
+            <label>Description<textarea name="description" required minLength={10} maxLength={1000} defaultValue={course.description ?? ''} /></label>
+            <label>
+              Level
+              <select name="level" defaultValue={course.level ?? 'FOUNDATION'}>
+                <option value="FOUNDATION">FOUNDATION</option>
+                <option value="INTERMEDIATE">INTERMEDIATE</option>
+                <option value="ADVANCED">ADVANCED</option>
+              </select>
+            </label>
+            <ImagePickerWithCrop
+              call={call}
+              folder="courses"
+              label="Course cover photo"
+              value={editPhotoUrl}
+              onChange={setEditPhotoUrl}
+            />
+            <fieldset>
+              <legend>Categories</legend>
+              <div className="checks">
+                {(categories.data ?? []).map((cat) => (
+                  <label key={cat.id} className="choice">
+                    <input
+                      type="checkbox"
+                      name="categoryIds"
+                      value={cat.id}
+                      defaultChecked={course.categories?.some((item) => item.id === cat.id)}
+                    />
+                    <span>{cat.name}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <label className="choice">
+              <input type="checkbox" name="isActive" defaultChecked={active} />
+              <span>Course active in catalogue</span>
+            </label>
+            <button disabled={work.busy}>Save course changes</button>
+          </form>
+        </section>
+      )}
+
+      <section className="pa-card">
+        <div className="pa-card-head">
+          <h2>Course details</h2>
+        </div>
+        <dl className="pa-dl">
+          <div className="pa-dl-row"><dt>Course ID</dt><dd>{course.id}</dd></div>
+          <div className="pa-dl-row"><dt>Code / Slug</dt><dd>{course.slug || '—'}</dd></div>
+          <div className="pa-dl-row"><dt>Level</dt><dd>{course.level || '—'}</dd></div>
+          <div className="pa-dl-row"><dt>Catalogue status</dt><dd>{active ? 'Active' : 'Archived'}</dd></div>
+          <div className="pa-dl-row">
+            <dt>Categories</dt>
+            <dd>{course.categories?.length ? course.categories.map((c) => c.name).join(', ') : '—'}</dd>
+          </div>
+          <div className="pa-dl-row">
+            <dt>Cover photo</dt>
+            <dd>{course.imageUrl ? 'Uploaded' : 'None'}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section className="pa-card">
+        <div className="pa-card-head">
+          <h2>Scheduled cohorts ({course.cohorts.length})</h2>
+        </div>
+        {course.cohorts.length ? (
+          <div className="pa-table-wrap">
+            <table className="pa-table">
+              <thead>
+                <tr>
+                  <th>Cohort</th>
+                  <th>Location</th>
+                  <th>Start date</th>
+                  <th>End date</th>
+                  <th>Capacity</th>
+                  <th>Eligibility</th>
+                  <th>Status</th>
+                  {!readOnly && <th>Actions</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {course.cohorts.map((cohort) => (
+                  <tr key={cohort.id}>
+                    <td><strong>{cohort.title}</strong></td>
+                    <td>{cohort.lga && cohort.state ? `${cohort.lga}, ${cohort.state}` : cohort.state || '—'}</td>
+                    <td>{cohort.startDate}</td>
+                    <td>{cohort.endDate || '—'}</td>
+                    <td>{cohort.capacity ?? '—'}</td>
+                    <td>{cohort.eligibility || '—'}</td>
+                    <td><span className={statusPillClass(cohort.status)}>{cohort.status}</span></td>
+                    {!readOnly && (
+                      <td>
+                        <button
+                          type="button"
+                          className="pa-btn-secondary pa-btn-sm"
+                          disabled={work.busy}
+                          onClick={() => {
+                            if (!window.confirm('Delete cohort "' + cohort.title + '"?')) return;
+                            void work.run(async () => {
+                              await call('/programs/cohorts/' + cohort.id, undefined, 'DELETE');
+                              await programs.reload();
+                            }, 'Cohort deleted.');
+                          }}
+                        >
+                          Delete
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <Empty loading={false} message="No cohorts scheduled for this course yet." />
+        )}
+      </section>
+    </div>
+  );
+}
+
+function Programs({ call, courseId, readOnly = false }: { call: AdminCall; courseId?: string; readOnly?: boolean }) {
+  if (courseId) return <CourseDetail call={call} courseId={courseId} readOnly={readOnly} />;
   const programs = useResource<Program[]>(call, '/programs');
   const categories = useResource<Category[]>(call, '/categories');
   const work = useWork();
@@ -830,7 +1101,9 @@ function Programs({ call, readOnly = false }: { call: AdminCall; readOnly?: bool
                           />
                         )}
                         <div>
-                          <h3 style={{ marginBottom: '0.25rem' }}>{row.title}</h3>
+                          <h3 style={{ marginBottom: '0.25rem' }}>
+                            <a href={adminRoot + '/courses/' + row.id}>{row.title}</a>
+                          </h3>
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', alignItems: 'center' }}>
                             {row.slug && <span className="pa-meta">{row.slug}</span>}
                             {row.level && <span className="pa-pill pa-pill-navy">{row.level}</span>}
@@ -842,42 +1115,47 @@ function Programs({ call, readOnly = false }: { call: AdminCall; readOnly?: bool
                           {row.description && <p className="pa-meta" style={{ marginTop: '0.35rem' }}>{row.description}</p>}
                         </div>
                       </div>
-                      {!readOnly && (
-                        <div className="actions" style={{ flexShrink: 0 }}>
-                          <button
-                            type="button"
-                            className="pa-btn-secondary pa-btn-sm"
-                            onClick={() => {
-                              if (editing) {
-                                setEditingId('');
-                              } else {
-                                setEditingId(row.id);
-                                setEditPhotoUrl(row.imageUrl ?? '');
-                              }
-                            }}
-                          >
-                            {editing ? 'Close' : 'Edit'}
-                          </button>
-                          <button
-                            type="button"
-                            className="pa-btn-secondary pa-btn-sm"
-                            disabled={work.busy}
-                            onClick={() => {
-                              if (!window.confirm('Remove or archive "' + row.title + '"? Unused courses are deleted; courses with enrollments or sponsorships are archived.')) return;
-                              void work.run(async () => {
-                                const res = await call<{ deleted: boolean; archived: boolean }>('/programs/' + row.id, undefined, 'DELETE');
-                                if (editingId === row.id) setEditingId('');
-                                await programs.reload();
-                                if (res.archived) {
-                                  window.alert('Course archived because it has existing enrollments or sponsorships.');
+                      <div className="actions" style={{ flexShrink: 0 }}>
+                        <a className="pa-btn-secondary pa-btn-sm" href={adminRoot + '/courses/' + row.id}>
+                          View details
+                        </a>
+                        {!readOnly && (
+                          <>
+                            <button
+                              type="button"
+                              className="pa-btn-secondary pa-btn-sm"
+                              onClick={() => {
+                                if (editing) {
+                                  setEditingId('');
+                                } else {
+                                  setEditingId(row.id);
+                                  setEditPhotoUrl(row.imageUrl ?? '');
                                 }
-                              }, 'Course updated.');
-                            }}
-                          >
-                            Remove
-                          </button>
-                        </div>
-                      )}
+                              }}
+                            >
+                              {editing ? 'Close' : 'Edit'}
+                            </button>
+                            <button
+                              type="button"
+                              className="pa-btn-secondary pa-btn-sm"
+                              disabled={work.busy}
+                              onClick={() => {
+                                if (!window.confirm('Remove or archive "' + row.title + '"? Unused courses are deleted; courses with enrollments or sponsorships are archived.')) return;
+                                void work.run(async () => {
+                                  const res = await call<{ deleted: boolean; archived: boolean }>('/programs/' + row.id, undefined, 'DELETE');
+                                  if (editingId === row.id) setEditingId('');
+                                  await programs.reload();
+                                  if (res.archived) {
+                                    window.alert('Course archived because it has existing enrollments or sponsorships.');
+                                  }
+                                }, 'Course updated.');
+                              }}
+                            >
+                              Remove
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
 
                     {!readOnly && editing && (
@@ -2595,12 +2873,14 @@ export default function Operations({
   page,
   call,
   sponsorshipId,
+  courseId,
   readOnly = false,
   superAdmin = false,
 }: {
   page: OperationsPage;
   call: AdminCall;
   sponsorshipId?: string;
+  courseId?: string;
   readOnly?: boolean;
   superAdmin?: boolean;
 }): ReactNode {
@@ -2612,7 +2892,7 @@ export default function Operations({
     case 'categories':
       return <Categories call={call} />;
     case 'programs':
-      return <Programs call={call} readOnly={readOnly} />;
+      return <Programs call={call} courseId={courseId} readOnly={readOnly} />;
     case 'sponsorships':
       return <Sponsorships call={call} sponsorshipId={sponsorshipId} readOnly={readOnly} superAdmin={superAdmin} />;
     case 'sponsored-talents':

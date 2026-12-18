@@ -459,3 +459,49 @@ test('super admin edits a user email directly without email verification', async
   await expect(page.getByText('Email updated to fixed@gmail.test. Existing sessions have been revoked.')).toBeVisible();
   await expect(page.locator('dd', { hasText: 'fixed@gmail.test' })).toBeVisible();
 });
+
+test('admin opens a course details view with photo, details card, and cohorts', async ({ page }) => {
+  const course = {
+    id: 'course-1',
+    slug: 'fiber-optics-101',
+    title: 'Fiber Optics Field Engineering',
+    description: 'Hands-on splicing, OTDR testing, and last-mile deployment.',
+    level: 'INTERMEDIATE',
+    imageUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+    isActive: true,
+    categories: [{ id: 'cat-1', name: 'Telecoms' }],
+    cohorts: [
+      {
+        id: 'cohort-1',
+        title: 'Lagos Cohort A',
+        startDate: '2026-12-20',
+        endDate: '2027-01-20',
+        state: 'Lagos',
+        lga: 'Ikeja',
+        status: 'ACTIVE',
+        capacity: 40,
+        eligibility: 'Open to NYSC and graduates',
+      },
+    ],
+  };
+
+  await page.route('**/api/v1/admin/**', async (route) => {
+    const endpoint = new URL(route.request().url()).pathname.split('/admin/')[1];
+    if (endpoint === 'auth/refresh') return route.fulfill({ json: { accessToken } });
+    if (endpoint === 'auth/me') return route.fulfill({ json: operator });
+    if (endpoint === 'overview') return route.fulfill({ json: {} });
+    if (endpoint === 'programs') return route.fulfill({ json: [course] });
+    if (endpoint === 'categories') return route.fulfill({ json: course.categories });
+    return route.fulfill({ json: [] });
+  });
+
+  await page.goto('/platform-admin/courses');
+  await page.getByRole('link', { name: 'View details' }).click();
+  await expect(page).toHaveURL(/\/platform-admin\/courses\/course-1$/);
+  await expect(page.getByRole('heading', { name: course.title })).toBeVisible();
+  await expect(page.locator('img.pa-course-cover')).toHaveAttribute('src', course.imageUrl);
+  await expect(page.getByText(course.description)).toBeVisible();
+  await expect(page.locator('.pa-dl-row', { hasText: 'Code / Slug' })).toContainText('fiber-optics-101');
+  await expect(page.locator('table.pa-table')).toContainText('Lagos Cohort A');
+  await expect(page.locator('table.pa-table')).toContainText('Ikeja, Lagos');
+});

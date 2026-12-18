@@ -929,8 +929,101 @@
   overflow: hidden;
 }
 
+/* Course Detail Card */
+.pa-shell .pa-course-hero {
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.pa-shell .pa-course-media {
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--cloud);
+  aspect-ratio: 16 / 10;
+  box-shadow: var(--shadow);
+}
+
+.pa-shell .pa-course-cover {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.pa-shell .pa-course-cover-empty {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 1.25rem;
+  text-align: center;
+  color: var(--cloud);
+  background: linear-gradient(135deg, var(--navy) 0%, var(--navy-soft) 60%, var(--teal) 100%);
+}
+
+.pa-shell .pa-course-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-width: 0;
+}
+
+.pa-shell .pa-course-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.pa-shell .pa-course-desc {
+  color: var(--muted);
+  font-size: 0.95rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.pa-shell .pa-course-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.25rem;
+}
+
+.pa-shell .pa-course-metric {
+  background: var(--cloud);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.75rem 0.9rem;
+}
+
+.pa-shell .pa-course-metric-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.pa-shell .pa-course-metric-val {
+  margin-top: 0.2rem;
+  font-family: var(--font-title), system-ui, sans-serif;
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--navy);
+}
+
 /* Responsive Drawer for Tablet / Mobile */
 @media (max-width: 960px) {
+  .pa-shell .pa-course-hero {
+    grid-template-columns: 1fr;
+  }
   .pa-shell .pa-sidebar {
     position: fixed;
     left: 0;
