@@ -1053,3 +1053,60 @@
     display: none;
   }
 }
+
+/* PLAN-0029 — Certificates workspace */
+.pa-shell .pa-error { color: #b42318; background: #fef3f2; border: 1px solid #fecdca; border-radius: 10px; padding: 0.6rem 0.8rem; margin: 0; }
+.pa-shell .pa-callout { background: rgba(217, 171, 96, 0.12); border: 1px solid rgba(217, 171, 96, 0.45); color: #10263b; border-radius: 10px; padding: 0.6rem 0.8rem; margin: 0; font-size: 0.9rem; }
+.pa-shell .pa-link-button { background: none; border: 0; padding: 0; color: #10263b; cursor: pointer; text-align: left; font: inherit; }
+.pa-shell .pa-link-button:hover strong { color: #128f8a; text-decoration: underline; }
+.pa-shell .pa-check { display: flex; align-items: center; gap: 0.5rem; font-weight: 500; }
+.pa-shell .pa-check input { width: 1.05rem; height: 1.05rem; accent-color: #128f8a; }
+.pa-shell .pa-table input[type='checkbox'] { width: 1rem; height: 1rem; accent-color: #128f8a; cursor: pointer; }
+
+.pa-shell .pa-cert-template { display: grid; gap: 0.9rem; }
+.pa-shell .pa-cert-template-head { display: flex; justify-content: space-between; align-items: end; gap: 1rem; flex-wrap: wrap; }
+.pa-shell .pa-cert-course-pick { min-width: min(420px, 100%); font-weight: 600; }
+.pa-shell .pa-cert-template-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.75rem 1.25rem; margin: 0; }
+.pa-shell .pa-cert-template-grid dt { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: #64748b; font-weight: 700; }
+.pa-shell .pa-cert-template-grid dd { margin: 0.15rem 0 0; color: #10263b; font-weight: 600; }
+.pa-shell .pa-cert-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; background: #f2f5fa; padding: 0.15rem 0.4rem; border-radius: 6px; color: #10263b; }
+
+.pa-shell .pa-cert-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.9rem; }
+.pa-shell .pa-cert-search { max-width: 300px; width: 100%; }
+.pa-shell .pa-tabs { display: inline-flex; gap: 0.25rem; background: #f2f5fa; padding: 0.25rem; border-radius: 12px; flex-wrap: wrap; }
+.pa-shell .pa-tab { background: transparent; border: 0; color: #475569; padding: 0.45rem 0.8rem; border-radius: 9px; font-weight: 600; font-size: 0.88rem; cursor: pointer; display: inline-flex; align-items: center; gap: 0.4rem; box-shadow: none; }
+.pa-shell .pa-tab:hover { color: #10263b; background: rgba(255, 255, 255, 0.6); }
+.pa-shell .pa-tab.active { background: #ffffff; color: #10263b; box-shadow: 0 1px 3px rgba(16, 38, 59, 0.14); }
+.pa-shell .pa-tab-count { min-width: 1.4rem; padding: 0 0.35rem; border-radius: 999px; background: rgba(16, 38, 59, 0.08); font-size: 0.75rem; text-align: center; font-variant-numeric: tabular-nums; }
+.pa-shell .pa-tab.active .pa-tab-count { background: #128f8a; color: #ffffff; }
+
+.pa-shell .pa-bulk-bar { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; background: #10263b; color: #f2f5fa; border-radius: 12px; padding: 0.55rem 0.8rem; margin-bottom: 0.75rem; position: sticky; top: 0.5rem; z-index: 5; }
+.pa-shell .pa-bulk-bar .pa-meta { color: #cbd5e1; }
+.pa-shell .pa-bulk-bar .pa-btn-secondary { background: transparent; color: #f2f5fa; border-color: rgba(242, 245, 250, 0.4); }
+
+.pa-shell .pa-modal-wide { width: min(1040px, 100%); }
+.pa-shell .pa-modal-narrow { width: min(460px, 100%); }
+.pa-shell .pa-cert-editor { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(300px, 1.2fr); gap: 1.25rem; align-items: start; }
+@media (max-width: 820px) { .pa-shell .pa-cert-editor { grid-template-columns: 1fr; } }
+
+.pa-shell .pa-mini-cert { border: 3px solid #10263b; padding: 0.4rem; background: linear-gradient(180deg, #fcfdff, #f5f8fc); position: sticky; top: 0; }
+.pa-shell .pa-mini-cert-inner { position: relative; border: 1px solid #128f8a; padding: 1.1rem 1rem; display: grid; gap: 0.3rem; text-align: center; font-family: Georgia, 'Times New Roman', serif; color: #10263b; overflow: hidden; }
+.pa-shell .pa-mini-cert-sample { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 900 3.2rem system-ui, sans-serif; letter-spacing: 0.2em; color: rgba(217, 171, 96, 0.2); transform: rotate(-16deg); pointer-events: none; }
+.pa-shell .pa-mini-cert-org { font-size: 1.25rem; }
+.pa-shell .pa-mini-cert-type { font-size: 1rem; font-weight: 700; }
+.pa-shell .pa-mini-cert-lead { font-style: italic; font-size: 0.8rem; color: #334155; min-height: 1em; }
+.pa-shell .pa-mini-cert-name { font: 800 1rem system-ui, sans-serif; letter-spacing: 0.05em; text-transform: uppercase; border-bottom: 1px solid #475569; width: 80%; margin: 0.2rem auto; padding-bottom: 0.2rem; }
+.pa-shell .pa-mini-cert-course { font-style: italic; font-size: 0.95rem; }
+.pa-shell .pa-mini-cert-foot { display: flex; justify-content: space-between; margin-top: 0.8rem; font: 600 0.72rem system-ui, sans-serif; }
+.pa-shell .pa-mini-cert-foot span { border-top: 1px dotted #334155; padding-top: 0.2rem; min-width: 30%; }
+
+.pa-shell .pa-chip-list { list-style: none; display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0; margin: 0; }
+.pa-shell .pa-chip { display: inline-flex; align-items: center; gap: 0.35rem; background: rgba(100, 220, 209, 0.18); color: #10263b; border-radius: 999px; padding: 0.25rem 0.35rem 0.25rem 0.7rem; font-size: 0.85rem; font-weight: 600; }
+.pa-shell .pa-chip button { border: 0; background: rgba(16, 38, 59, 0.12); color: #10263b; width: 1.3rem; height: 1.3rem; border-radius: 999px; padding: 0; line-height: 1; cursor: pointer; box-shadow: none; }
+
+.pa-shell .pa-drawer-backdrop { position: fixed; inset: 0; z-index: 55; background: rgba(11, 28, 44, 0.45); display: flex; justify-content: flex-end; }
+.pa-shell .pa-drawer { width: min(440px, 100%); height: 100%; overflow-y: auto; background: #ffffff; padding: 1.25rem; display: grid; align-content: start; gap: 1rem; box-shadow: -18px 0 50px rgba(11, 28, 44, 0.25); animation: pa-drawer-in 0.18s ease-out; }
+.pa-shell .pa-drawer-head { display: flex; justify-content: space-between; align-items: start; gap: 0.75rem; }
+.pa-shell .pa-drawer-head h2 { margin: 0; font-size: 1.15rem; }
+@keyframes pa-drawer-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .pa-shell .pa-drawer { animation: none; } }
