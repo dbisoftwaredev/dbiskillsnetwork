@@ -6,12 +6,13 @@ import { Body, Controller, Get, Header, Req, HttpCode, HttpStatus, Param, ParseU
 import { ApiBearerAuth, ApiForbiddenResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { AdminRequest, IsolatedAdminGuard, ReportingAdminGuard } from '../platform-admin/platform-admin.module';
+import { AdminRequest, IsolatedAdminGuard, ReportingAdminGuard, SuperAdminGuard } from '../platform-admin/platform-admin.module';
 import {
   AddSponsoredCandidateDto,
   ConfirmSponsorshipPaymentDto,
   CreateSponsorshipDto,
   UpdateSponsorVisibilityDto,
+  UpdateSponsorshipDto,
   UpdateSponsorshipShowcaseDto,
   UpdateSponsoredCandidateDto,
 } from './sponsorships.dto';
@@ -202,6 +203,18 @@ export class AdminSponsorshipsController {
   @Header('Cache-Control', 'private, no-store')
   impact(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string) {
     return this.sponsorships.getImpactReport({ adminId: request.admin.id }, id);
+  }
+
+  @Patch(':id')
+  @UseGuards(IsolatedAdminGuard, SuperAdminGuard)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Update sponsorship details (Super Admin only)' })
+  update(
+    @Req() request: AdminRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: UpdateSponsorshipDto,
+  ) {
+    return this.sponsorships.updateBySuperAdmin(request.admin.id, id, body);
   }
 
   @Get(':id/candidates')

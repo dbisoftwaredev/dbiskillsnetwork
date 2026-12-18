@@ -548,9 +548,17 @@ function CategoryChoices({ rows }: { rows: Category[] }) {
   );
 }
 
-function LocationFields({ required = false }: { required?: boolean }) {
+function LocationFields({
+  required = false,
+  defaultState,
+  defaultLga,
+}: {
+  required?: boolean;
+  defaultState?: string | null;
+  defaultLga?: string | null;
+}) {
   const [states, setStates] = useState<{ code: string; name: string }[]>([]);
-  const [state, setState] = useState('');
+  const [state, setState] = useState(defaultState ?? '');
   const [lgas, setLgas] = useState<string[]>([]);
   const [error, setError] = useState('');
 
@@ -598,7 +606,7 @@ function LocationFields({ required = false }: { required?: boolean }) {
       </label>
       <label>
         Local government area
-        <select key={state} name="lga" required={required} disabled={!lgas.length}>
+        <select key={`${state}-${lgas.length}`} name="lga" required={required} disabled={!lgas.length} defaultValue={defaultLga ?? ''}>
           <option value="">Select an LGA</option>
           {lgas.map((item) => (
             <option key={item}>{item}</option>
@@ -1046,9 +1054,15 @@ function Opportunities({ call }: { call: AdminCall }) {
   );
 }
 
-type Sponsor = { id: string; sponsorName: string; status: string; amountNgn: number; isShowcase: boolean };
+type Sponsor = { id: string; sponsorName: string; sponsorType?: string; status: string; amountNgn: number; isShowcase: boolean };
 type Impact = Sponsor & {
   sponsorVisibilityEnabled: boolean;
+  targetBeneficiaries?: number;
+  targetState?: string | null;
+  targetLga?: string | null;
+  targetLocationLabel?: string | null;
+  ageRangeLabel?: string | null;
+  notes?: string | null;
   paymentReference?: string | null;
   invoiceNumber?: string | null;
   receiptNumber?: string | null;
@@ -1057,7 +1071,17 @@ type Impact = Sponsor & {
 };
 type Candidate = { enrollmentId: string; email: string; displayName?: string; status: string; cohortTitle: string; notes?: string | null };
 
-function Sponsorships({ call, sponsorshipId, readOnly = false }: { call: AdminCall; sponsorshipId?: string; readOnly?: boolean }) {
+function Sponsorships({
+  call,
+  sponsorshipId,
+  readOnly = false,
+  superAdmin = false,
+}: {
+  call: AdminCall;
+  sponsorshipId?: string;
+  readOnly?: boolean;
+  superAdmin?: boolean;
+}) {
   const [status, setStatus] = useState('');
   const rows = useAdminList<Sponsor>(call, sponsorshipId ? null : '/sponsorships' + (status ? '?status=' + status : ''));
   const path = sponsorshipId ? '/sponsorships/' + sponsorshipId : null;
@@ -1278,6 +1302,128 @@ function Sponsorships({ call, sponsorshipId, readOnly = false }: { call: AdminCa
             </section>
 
             <div className="pa-stack">
+              {!readOnly && superAdmin && (
+                <section className="pa-card">
+                  <div className="pa-card-head">
+                    <h2>Edit sponsorship details</h2>
+                  </div>
+                  <form
+                    method="post"
+                    onSubmit={(event) =>
+                      submit(
+                        event,
+                        work,
+                        async (data) => {
+                          const programIds = data.getAll('programIds').map(String);
+                          if (!programIds.length) throw new Error('Select at least one programme.');
+                          await call(
+                            path,
+                            {
+                              sponsorName: text(data, 'sponsorName'),
+                              sponsorType: text(data, 'sponsorType'),
+                              amountNgn: Number(text(data, 'amountNgn')),
+                              targetBeneficiaries: Number(text(data, 'targetBeneficiaries')),
+                              status: text(data, 'status'),
+                              targetState: text(data, 'state'),
+                              targetLga: text(data, 'lga'),
+                              targetLocationLabel: text(data, 'targetLocationLabel'),
+                              ageRangeLabel: text(data, 'ageRangeLabel'),
+                              paymentReference: text(data, 'paymentReference'),
+                              notes: text(data, 'notes'),
+                              sponsorVisibilityEnabled: data.has('sponsorVisibilityEnabled'),
+                              isShowcase: data.has('isShowcase'),
+                              programIds,
+                            },
+                            'PATCH',
+                          );
+                          await impact.reload();
+                        },
+                        'Sponsorship details updated.',
+                      )
+                    }
+                    key={`${sponsor.id}-${sponsor.sponsorName}-${sponsor.amountNgn}-${sponsor.status}-${sponsor.programs.map((p) => p.id).join(',')}`}
+                  >
+                    <label>
+                      Sponsor / title
+                      <input name="sponsorName" required minLength={2} maxLength={160} defaultValue={sponsor.sponsorName} />
+                    </label>
+                    <label>
+                      Sponsor type
+                      <select name="sponsorType" defaultValue={sponsor.sponsorType ?? 'ORGANIZATION'}>
+                        <option value="ORGANIZATION">ORGANIZATION</option>
+                        <option value="INDIVIDUAL">INDIVIDUAL</option>
+                      </select>
+                    </label>
+                    <label>
+                      Amount (NGN)
+                      <input name="amountNgn" type="number" min={1000} max={2147483647} required defaultValue={sponsor.amountNgn} />
+                    </label>
+                    <label>
+                      Target beneficiaries
+                      <input
+                        name="targetBeneficiaries"
+                        type="number"
+                        min={1}
+                        max={2147483647}
+                        required
+                        defaultValue={sponsor.targetBeneficiaries ?? 1}
+                      />
+                    </label>
+                    <label>
+                      Status
+                      <select name="status" defaultValue={sponsor.status}>
+                        <option value="PLEDGED">PLEDGED</option>
+                        <option value="CONFIRMED_BY_DBI">CONFIRMED_BY_DBI</option>
+                        <option value="ACTIVE">ACTIVE</option>
+                        <option value="COMPLETED">COMPLETED</option>
+                      </select>
+                    </label>
+                    <LocationFields defaultState={sponsor.targetState} defaultLga={sponsor.targetLga} />
+                    <label>
+                      Target location label
+                      <input name="targetLocationLabel" maxLength={160} defaultValue={sponsor.targetLocationLabel ?? ''} />
+                    </label>
+                    <label>
+                      Target age range
+                      <input name="ageRangeLabel" maxLength={40} defaultValue={sponsor.ageRangeLabel ?? ''} />
+                    </label>
+                    <label>
+                      Payment reference
+                      <input name="paymentReference" maxLength={120} defaultValue={sponsor.paymentReference ?? ''} />
+                    </label>
+                    <label>
+                      Notes
+                      <textarea name="notes" maxLength={1000} defaultValue={sponsor.notes ?? ''} />
+                    </label>
+                    <fieldset>
+                      <legend>Programmes</legend>
+                      <div className="checks">
+                        {programs.data?.map((program) => (
+                          <label key={program.id} className="choice">
+                            <input
+                              type="checkbox"
+                              name="programIds"
+                              value={program.id}
+                              defaultChecked={sponsor.programs.some((item) => item.id === program.id)}
+                            />
+                            <span>{program.title}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                    <label className="choice">
+                      <input type="checkbox" name="sponsorVisibilityEnabled" defaultChecked={sponsor.sponsorVisibilityEnabled} />
+                      <span>Show sponsor name to trainees</span>
+                    </label>
+                    <label className="choice">
+                      <input type="checkbox" name="isShowcase" defaultChecked={sponsor.isShowcase} />
+                      <span>Publish in public showcase</span>
+                    </label>
+                    <button disabled={work.busy}>Save sponsorship changes</button>
+                  </form>
+                </section>
+              )}
+
               {!readOnly && sponsor.status === 'ACTIVE' && (
                 <section className="pa-card">
                   <h2>Public showcase</h2>
@@ -1677,11 +1823,13 @@ export default function Operations({
   call,
   sponsorshipId,
   readOnly = false,
+  superAdmin = false,
 }: {
   page: OperationsPage;
   call: AdminCall;
   sponsorshipId?: string;
   readOnly?: boolean;
+  superAdmin?: boolean;
 }): ReactNode {
   switch (page) {
     case 'verifications':
@@ -1693,7 +1841,7 @@ export default function Operations({
     case 'programs':
       return <Programs call={call} />;
     case 'sponsorships':
-      return <Sponsorships call={call} sponsorshipId={sponsorshipId} readOnly={readOnly} />;
+      return <Sponsorships call={call} sponsorshipId={sponsorshipId} readOnly={readOnly} superAdmin={superAdmin} />;
     case 'opportunities':
       return <Opportunities call={call} />;
     case 'talents':
