@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { JwtService } from '@nestjs/jwt';
 import { AuthEmailService } from '../src/auth/email.service';
 import { DatabaseService } from '../src/database';
+import { canAccessAdminScope } from '../src/platform-admin/platform-admin.module';
 import { PlatformAdminService, type AdminAccount } from '../src/platform-admin/platform-admin.service';
 import { auditLogs, platformAdmins, platformAdminSessions } from '../src/schema';
 
@@ -67,4 +68,18 @@ test('accepted account changes revoke sessions and challenges and write an audit
   const account = await service.updateAccount(superAdmin.id, superAdmin.id, { role: 'DBI_ADMIN' });
   assert.equal(account.role, 'DBI_ADMIN');
   assert.deepEqual(events, ['lock', 'account', 'sessions', 'challenges', 'audit']);
+});
+
+test('canAccessAdminScope enforces reporting, operations, and super-admin boundaries', () => {
+  assert.equal(canAccessAdminScope('SPONSOR_REPORTER', 'REPORTING'), true);
+  assert.equal(canAccessAdminScope('SPONSOR_REPORTER', 'OPERATIONS'), false);
+  assert.equal(canAccessAdminScope('SPONSOR_REPORTER', 'SUPER_ADMIN'), false);
+
+  assert.equal(canAccessAdminScope('DBI_ADMIN', 'REPORTING'), true);
+  assert.equal(canAccessAdminScope('DBI_ADMIN', 'OPERATIONS'), true);
+  assert.equal(canAccessAdminScope('DBI_ADMIN', 'SUPER_ADMIN'), false);
+
+  assert.equal(canAccessAdminScope('SUPER_ADMIN', 'REPORTING'), true);
+  assert.equal(canAccessAdminScope('SUPER_ADMIN', 'OPERATIONS'), true);
+  assert.equal(canAccessAdminScope('SUPER_ADMIN', 'SUPER_ADMIN'), true);
 });

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import { AwardIcon, BookIcon, BriefcaseIcon, BuildingIcon, HeartIcon } from './icons';
 import { UserAutocomplete, type AdminUserOption } from './user-autocomplete';
 
-export type OperationsPage = 'verifications' | 'rpl' | 'categories' | 'programs' | 'sponsorships' | 'opportunities' | 'audit';
+export type OperationsPage = 'verifications' | 'rpl' | 'categories' | 'programs' | 'sponsorships' | 'opportunities' | 'talents' | 'audit';
 export type AdminCall = <T>(path: string, body?: object, method?: string) => Promise<T>;
 type Status = { error: string; busy: boolean; notice: string };
 const statesUrl = '/api/v1/locations/states';
@@ -1057,7 +1057,7 @@ type Impact = Sponsor & {
 };
 type Candidate = { enrollmentId: string; email: string; displayName?: string; status: string; cohortTitle: string; notes?: string | null };
 
-function Sponsorships({ call, sponsorshipId }: { call: AdminCall; sponsorshipId?: string }) {
+function Sponsorships({ call, sponsorshipId, readOnly = false }: { call: AdminCall; sponsorshipId?: string; readOnly?: boolean }) {
   const [status, setStatus] = useState('');
   const rows = useAdminList<Sponsor>(call, sponsorshipId ? null : '/sponsorships' + (status ? '?status=' + status : ''));
   const path = sponsorshipId ? '/sponsorships/' + sponsorshipId : null;
@@ -1089,36 +1089,38 @@ function Sponsorships({ call, sponsorshipId }: { call: AdminCall; sponsorshipId?
           </label>
         </div>
 
-        <section className="pa-card">
-          <h2>Create sponsorship</h2>
-          <p>Record a pledge on behalf of the named sponsor.</p>
-          <StateMessage {...work} />
-          <form method="post" onSubmit={event => submit(event, work, async data => {
-            const programIds = data.getAll('programIds').map(String);
-            if (!programIds.length) throw new Error('Select at least one programme.');
-            await call('/sponsorships', {
-              sponsorName: text(data, 'sponsorName'), sponsorType: text(data, 'sponsorType'),
-              amountNgn: Number(text(data, 'amountNgn')), targetBeneficiaries: Number(text(data, 'targetBeneficiaries')),
-              targetState: text(data, 'state') || undefined, targetLga: text(data, 'lga') || undefined,
-              targetLocationLabel: text(data, 'location') || undefined, ageRangeLabel: text(data, 'ageRange') || undefined,
-              sponsorVisibilityEnabled: data.has('sponsorVisibilityEnabled'), programIds,
-            });
-            rows.setOffset(0);
-            await rows.reload();
-          }, 'Sponsorship pledge recorded.')}>
-            <label>Sponsor name<input name="sponsorName" required minLength={2} maxLength={160} /></label>
-            <label>Sponsor type<select name="sponsorType"><option>ORGANIZATION</option><option>INDIVIDUAL</option></select></label>
-            <label>Pledged amount (NGN)<input name="amountNgn" type="number" min={1000} max={2147483647} required /></label>
-            <label>Target beneficiaries<input name="targetBeneficiaries" type="number" min={1} max={2147483647} required /></label>
-            <LocationFields />
-            <label>Target location<input name="location" maxLength={160} /></label>
-            <label>Target age range<input name="ageRange" maxLength={40} /></label>
-            <label>Programmes<select name="programIds" multiple required>{programs.data?.map(program =>
-              <option key={program.id} value={program.id}>{program.title}</option>)}</select></label>
-            <label className="choice"><input type="checkbox" name="sponsorVisibilityEnabled" defaultChecked />Show sponsor name to trainees</label>
-            <button disabled={work.busy}>Record pledge</button>
-          </form>
-        </section>
+        {!readOnly && (
+          <section className="pa-card">
+            <h2>Create sponsorship</h2>
+            <p>Record a pledge on behalf of the named sponsor.</p>
+            <StateMessage {...work} />
+            <form method="post" onSubmit={event => submit(event, work, async data => {
+              const programIds = data.getAll('programIds').map(String);
+              if (!programIds.length) throw new Error('Select at least one programme.');
+              await call('/sponsorships', {
+                sponsorName: text(data, 'sponsorName'), sponsorType: text(data, 'sponsorType'),
+                amountNgn: Number(text(data, 'amountNgn')), targetBeneficiaries: Number(text(data, 'targetBeneficiaries')),
+                targetState: text(data, 'state') || undefined, targetLga: text(data, 'lga') || undefined,
+                targetLocationLabel: text(data, 'location') || undefined, ageRangeLabel: text(data, 'ageRange') || undefined,
+                sponsorVisibilityEnabled: data.has('sponsorVisibilityEnabled'), programIds,
+              });
+              rows.setOffset(0);
+              await rows.reload();
+            }, 'Sponsorship pledge recorded.')}>
+              <label>Sponsor name<input name="sponsorName" required minLength={2} maxLength={160} /></label>
+              <label>Sponsor type<select name="sponsorType"><option>ORGANIZATION</option><option>INDIVIDUAL</option></select></label>
+              <label>Pledged amount (NGN)<input name="amountNgn" type="number" min={1000} max={2147483647} required /></label>
+              <label>Target beneficiaries<input name="targetBeneficiaries" type="number" min={1} max={2147483647} required /></label>
+              <LocationFields />
+              <label>Target location<input name="location" maxLength={160} /></label>
+              <label>Target age range<input name="ageRange" maxLength={40} /></label>
+              <label>Programmes<select name="programIds" multiple required>{programs.data?.map(program =>
+                <option key={program.id} value={program.id}>{program.title}</option>)}</select></label>
+              <label className="choice"><input type="checkbox" name="sponsorVisibilityEnabled" defaultChecked />Show sponsor name to trainees</label>
+              <button disabled={work.busy}>Record pledge</button>
+            </form>
+          </section>
+        )}
 
         <StateMessage error={rows.error} />
 
@@ -1199,19 +1201,21 @@ function Sponsorships({ call, sponsorshipId }: { call: AdminCall; sponsorshipId?
               <span className="pa-kpi-val" style={{ fontSize: '1.25rem' }}>
                 {sponsor.sponsorVisibilityEnabled ? 'Public to trainee' : 'Private'}
               </span>
-              <button
-                type="button"
-                className="pa-btn-secondary pa-btn-sm"
-                disabled={work.busy}
-                onClick={() =>
-                  void work.run(async () => {
-                    await call(path + '/visibility', { sponsorVisibilityEnabled: !sponsor.sponsorVisibilityEnabled }, 'PATCH');
-                    await impact.reload();
-                  })
-                }
-              >
-                {sponsor.sponsorVisibilityEnabled ? 'Hide sponsor name' : 'Show sponsor name'}
-              </button>
+              {!readOnly && (
+                <button
+                  type="button"
+                  className="pa-btn-secondary pa-btn-sm"
+                  disabled={work.busy}
+                  onClick={() =>
+                    void work.run(async () => {
+                      await call(path + '/visibility', { sponsorVisibilityEnabled: !sponsor.sponsorVisibilityEnabled }, 'PATCH');
+                      await impact.reload();
+                    })
+                  }
+                >
+                  {sponsor.sponsorVisibilityEnabled ? 'Hide sponsor name' : 'Show sponsor name'}
+                </button>
+              )}
             </div>
           </div>
 
@@ -1248,23 +1252,25 @@ function Sponsorships({ call, sponsorshipId }: { call: AdminCall; sponsorshipId?
                         <span className={statusPillClass(row.status)}>{row.status}</span>
                       </div>
                       {row.notes && <p className="pa-pill pa-pill-gold" style={{ whiteSpace: 'normal', borderRadius: '8px' }}>{row.notes}</p>}
-                      <div className="pa-filter-row">
-                        <label>
-                          Status
-                          <select name="status" key={row.status} defaultValue={row.status}>
-                            <option>ENROLLED</option>
-                            <option>IN_PROGRESS</option>
-                            <option>COMPLETED</option>
-                          </select>
-                        </label>
-                        <button
-                          disabled={work.busy}
-                          className="pa-btn-secondary pa-btn-sm"
-                          aria-label={'Save status for ' + (row.displayName ?? row.email)}
-                        >
-                          Save
-                        </button>
-                      </div>
+                      {!readOnly && (
+                        <div className="pa-filter-row">
+                          <label>
+                            Status
+                            <select name="status" key={row.status} defaultValue={row.status}>
+                              <option>ENROLLED</option>
+                              <option>IN_PROGRESS</option>
+                              <option>COMPLETED</option>
+                            </select>
+                          </label>
+                          <button
+                            disabled={work.busy}
+                            className="pa-btn-secondary pa-btn-sm"
+                            aria-label={'Save status for ' + (row.displayName ?? row.email)}
+                          >
+                            Save
+                          </button>
+                        </div>
+                      )}
                     </form>
                   ))}
                 </div>
@@ -1272,7 +1278,7 @@ function Sponsorships({ call, sponsorshipId }: { call: AdminCall; sponsorshipId?
             </section>
 
             <div className="pa-stack">
-              {sponsor.status === 'ACTIVE' && (
+              {!readOnly && sponsor.status === 'ACTIVE' && (
                 <section className="pa-card">
                   <h2>Public showcase</h2>
                   <button type="button" disabled={work.busy} onClick={() => void work.run(async () => {
@@ -1291,7 +1297,7 @@ function Sponsorships({ call, sponsorshipId }: { call: AdminCall; sponsorshipId?
                   </dl>
                 </section>
               )}
-              {sponsor.status === 'PLEDGED' && !sponsor.isShowcase && (
+              {!readOnly && sponsor.status === 'PLEDGED' && !sponsor.isShowcase && (
                 <section className="pa-card">
                   <div className="pa-card-head">
                     <h2>Confirm payment received</h2>
@@ -1316,7 +1322,7 @@ function Sponsorships({ call, sponsorshipId }: { call: AdminCall; sponsorshipId?
                 </section>
               )}
 
-              {sponsor.status === 'ACTIVE' && (
+              {!readOnly && sponsor.status === 'ACTIVE' && (
                 <section className="pa-card">
                   <div className="pa-card-head">
                     <h2>Nominate a candidate</h2>
@@ -1528,14 +1534,154 @@ function Audit({ call }: { call: AdminCall }) {
   );
 }
 
+type TalentDirectoryRow = {
+  id: string;
+  email: string;
+  createdAt: string;
+  displayName: string | null;
+  state: string | null;
+  lga: string | null;
+  handle: string | null;
+  courseCount: number;
+  courses: Array<{ programId: string; programSlug: string; programTitle: string; cohortTitle: string; status: string }>;
+  sponsors: Array<{ sponsorshipId: string; sponsorName: string; status: string }>;
+};
+
+function Talents({ call }: { call: AdminCall }) {
+  const [query, setQuery] = useState('');
+  const [sponsored, setSponsored] = useState('');
+  const searchParams = new URLSearchParams();
+  if (query.trim()) searchParams.set('q', query.trim());
+  if (sponsored) searchParams.set('sponsored', sponsored);
+  const qs = searchParams.toString();
+  const list = useAdminList<TalentDirectoryRow>(call, '/talents' + (qs ? '?' + qs : ''));
+
+  return (
+    <div className="pa-stack">
+      <div className="pa-page-head">
+        <div>
+          <h1>Talents</h1>
+          <p>Browse registered learners, their enrolled course counts and codes, and linked sponsors.</p>
+        </div>
+      </div>
+
+      <section className="pa-card">
+        <div className="pa-filter-row" style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
+          <label style={{ flex: '1 1 240px', marginBottom: 0 }}>
+            Search by name, email, or handle
+            <input
+              type="search"
+              value={query}
+              placeholder="e.g. Amina, amina@example.com, or handle"
+              onChange={(event) => {
+                setQuery(event.target.value);
+                list.setOffset(0);
+              }}
+            />
+          </label>
+          <label style={{ flex: '0 1 220px', marginBottom: 0 }}>
+            Sponsorship status
+            <select
+              value={sponsored}
+              onChange={(event) => {
+                setSponsored(event.target.value);
+                list.setOffset(0);
+              }}
+            >
+              <option value="">All talents</option>
+              <option value="yes">Sponsored only</option>
+              <option value="no">Unsponsored only</option>
+            </select>
+          </label>
+        </div>
+
+        <StateMessage error={list.error} />
+        {!list.data && !list.error ? (
+          <TableSkeleton rows={5} />
+        ) : list.data?.length === 0 ? (
+          <p className="pa-meta">No talents match the current filter.</p>
+        ) : (
+          <div className="pa-table-wrap">
+            <table className="pa-table">
+              <thead>
+                <tr>
+                  <th>Talent</th>
+                  <th>Location</th>
+                  <th>Courses</th>
+                  <th>Sponsors</th>
+                </tr>
+              </thead>
+              <tbody>
+                {list.data?.map((row) => (
+                  <tr key={row.id}>
+                    <td>
+                      <strong>{row.displayName || row.email}</strong>
+                      <div className="pa-meta">{row.email}</div>
+                      {row.handle && <div className="pa-meta">@{row.handle}</div>}
+                    </td>
+                    <td>
+                      {row.lga && row.state ? `${row.lga}, ${row.state}` : row.state || row.lga || <span className="pa-meta">—</span>}
+                    </td>
+                    <td>
+                      <div className="actions" style={{ marginBottom: row.courses.length ? '0.35rem' : 0 }}>
+                        <span className={row.courseCount > 0 ? 'pa-pill pa-pill-teal' : 'pa-pill'}>
+                          {row.courseCount} {row.courseCount === 1 ? 'course' : 'courses'}
+                        </span>
+                      </div>
+                      {row.courses.length > 0 && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
+                          {row.courses.map((course) => (
+                            <span
+                              key={`${row.id}-${course.programId}-${course.cohortTitle}`}
+                              className="pa-pill pa-pill-navy"
+                              title={`${course.programTitle} (${course.cohortTitle} · ${course.status})`}
+                            >
+                              {course.programSlug}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </td>
+                    <td>
+                      {row.sponsors.length > 0 ? (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
+                          {row.sponsors.map((sponsor) => (
+                            <a
+                              key={`${row.id}-${sponsor.sponsorshipId}`}
+                              href={`${adminRoot}/sponsorships/${sponsor.sponsorshipId}`}
+                              className={statusPillClass(sponsor.status)}
+                              title={`Sponsorship status: ${sponsor.status}`}
+                            >
+                              {sponsor.sponsorName}
+                            </a>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="pa-meta">Unsponsored</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <PageNavigation {...list} />
+      </section>
+    </div>
+  );
+}
+
 export default function Operations({
   page,
   call,
   sponsorshipId,
+  readOnly = false,
 }: {
   page: OperationsPage;
   call: AdminCall;
   sponsorshipId?: string;
+  readOnly?: boolean;
 }): ReactNode {
   switch (page) {
     case 'verifications':
@@ -1547,9 +1693,11 @@ export default function Operations({
     case 'programs':
       return <Programs call={call} />;
     case 'sponsorships':
-      return <Sponsorships call={call} sponsorshipId={sponsorshipId} />;
+      return <Sponsorships call={call} sponsorshipId={sponsorshipId} readOnly={readOnly} />;
     case 'opportunities':
       return <Opportunities call={call} />;
+    case 'talents':
+      return <Talents call={call} />;
     case 'audit':
       return <Audit call={call} />;
   }
