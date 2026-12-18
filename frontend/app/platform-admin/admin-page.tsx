@@ -17,7 +17,7 @@ import {
   ShieldIcon,
   TagsIcon,
 } from './icons';
-import { DirectPasswordForm, UserDetail, UserDirectory, UserStatistics } from './portal-users';
+import { DirectPasswordForm, PasswordField, UserDetail, UserDirectory, UserStatistics } from './portal-users';
 import Operations, {
   Overview,
   PageNavigation,
@@ -214,8 +214,8 @@ function AuthForm({ page }: { page: PublicPage }) {
         <form method="post" onSubmit={submit} key={title}>
           {page !== 'login' ? (
             <>
-              <label>New password<input name="password" type="password" minLength={12} maxLength={128} autoComplete="new-password" required /></label>
-              <label>Confirm password<input name="confirmPassword" type="password" autoComplete="new-password" required /></label>
+              <PasswordField label="New password" name="password" minLength={12} maxLength={128} autoComplete="new-password" />
+              <PasswordField label="Confirm password" name="confirmPassword" autoComplete="new-password" />
             </>
           ) : challenge ? (
             <label>
@@ -228,7 +228,7 @@ function AuthForm({ page }: { page: PublicPage }) {
           ) : (
             <>
               <label>Email<input name="email" type="email" autoComplete="username" placeholder="name@dbi.edu.ng" required /></label>
-              {!resetRequest && <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>}
+              {!resetRequest && <PasswordField label="Password" name="password" autoComplete="current-password" />}
             </>
           )}
           <button disabled={action.pending}>
