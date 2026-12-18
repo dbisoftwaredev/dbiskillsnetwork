@@ -752,7 +752,13 @@ function Console({ page, sponsorshipId, userId }: { page: Exclude<Page, PublicPa
           ) : page === 'users' ? (
             userId ? <UserDetail call={call} id={userId} /> : <UserDirectory call={call} />
           ) : (
-            <Operations page={page} call={call} sponsorshipId={sponsorshipId} readOnly={profile.role === 'SPONSOR_REPORTER'} />
+            <Operations
+              page={page}
+              call={call}
+              sponsorshipId={sponsorshipId}
+              readOnly={profile.role === 'SPONSOR_REPORTER'}
+              superAdmin={superAdmin}
+            />
           )}
         </main>
       </div>

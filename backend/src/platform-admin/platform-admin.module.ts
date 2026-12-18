@@ -137,7 +137,7 @@ export class IsolatedAdminGuard implements CanActivate {
 }
 
 @Injectable()
-class SuperAdminGuard implements CanActivate {
+export class SuperAdminGuard implements CanActivate {
   canActivate(context: ExecutionContext) {
     if (!canAccessAdminScope(context.switchToHttp().getRequest<AdminRequest>().admin.role, 'SUPER_ADMIN')) {
       throw new ForbiddenException('Super admin role required');
@@ -582,7 +582,7 @@ class PortalUsersController {
 @Module({
   imports: [DatabaseModule, AuthModule, JwtModule.register({})],
   providers: [PlatformUsersService, PlatformAdminService, AuthEmailService, ReportingAdminGuard, IsolatedAdminGuard, SuperAdminGuard],
-  exports: [ReportingAdminGuard, IsolatedAdminGuard, PlatformAdminService],
+  exports: [ReportingAdminGuard, IsolatedAdminGuard, SuperAdminGuard, PlatformAdminService],
   controllers: [AdminAuthController, AdminAccountsController, OperationalOverviewController, PortalUsersController],
 })
 export class PlatformAdminModule {}

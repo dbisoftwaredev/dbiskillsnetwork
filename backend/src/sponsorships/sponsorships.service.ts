@@ -28,6 +28,7 @@ import {
   AddSponsoredCandidateDto,
   ConfirmSponsorshipPaymentDto,
   CreateSponsorshipDto,
+  UpdateSponsorshipDto,
   UpdateSponsorVisibilityDto,
   UpdateSponsoredCandidateDto,
 } from './sponsorships.dto';
@@ -255,6 +256,124 @@ export class SponsorshipService {
       amountNgn: sponsorships.amountNgn, isShowcase: sponsorships.isShowcase,
     }).from(sponsorships).where(status ? sql`${sponsorships.status}::text = ${status}` : undefined)
       .orderBy(desc(sponsorships.createdAt), sponsorships.id).limit(limit).offset(offset);
+  }
+
+  async updateBySuperAdmin(adminId: string, sponsorshipId: string, input: UpdateSponsorshipDto) {
+    const existing = await this.getSponsorshipOrThrow(sponsorshipId);
+
+    const hasAnyField =
+      input.sponsorName !== undefined ||
+      input.sponsorType !== undefined ||
+      input.amountNgn !== undefined ||
+      input.targetBeneficiaries !== undefined ||
+      input.programIds !== undefined ||
+      input.targetState !== undefined ||
+      input.targetLga !== undefined ||
+      input.targetLocationLabel !== undefined ||
+      input.ageRangeLabel !== undefined ||
+      input.status !== undefined ||
+      input.paymentReference !== undefined ||
+      input.notes !== undefined ||
+      input.sponsorVisibilityEnabled !== undefined ||
+      input.isShowcase !== undefined;
+    if (!hasAnyField) {
+      throw new BadRequestException('Provide at least one sponsorship field to update');
+    }
+
+    let sponsorName: string | undefined;
+    if (input.sponsorName !== undefined) {
+      sponsorName = input.sponsorName.trim();
+      if (sponsorName.length < 2) throw new BadRequestException('Sponsor name is required');
+    }
+
+    let uniqueProgramIds: string[] | undefined;
+    if (input.programIds !== undefined) {
+      uniqueProgramIds = Array.from(new Set(input.programIds));
+      const foundPrograms = await this.dbService.db
+        .select({ id: programs.id })
+        .from(programs)
+        .where(inArray(programs.id, uniqueProgramIds));
+      if (foundPrograms.length !== uniqueProgramIds.length) {
+        throw new BadRequestException('One or more programIds are invalid');
+      }
+    }
+
+    let targetState: string | null | undefined;
+    let targetLga: string | null | undefined;
+    if (input.targetState !== undefined || input.targetLga !== undefined) {
+      const nextState = input.targetState !== undefined ? input.targetState.trim() || undefined : existing.targetState ?? undefined;
+      const nextLga =
+        input.targetLga !== undefined
+          ? input.targetLga.trim() || undefined
+          : input.targetState !== undefined && !nextState
+            ? undefined
+            : existing.targetLga ?? undefined;
+      const loc = validateNigerianStateAndLga(nextState, nextLga);
+      if (loc.error) {
+        throw new BadRequestException(loc.error);
+      }
+      targetState = loc.state ?? null;
+      targetLga = loc.lga ?? null;
+    }
+
+    const updated = await this.dbService.db.transaction(async (tx) => {
+      const updates: Partial<typeof sponsorships.$inferInsert> = {
+        updatedAt: new Date(),
+      };
+      if (sponsorName !== undefined) updates.sponsorName = sponsorName;
+      if (input.sponsorType !== undefined) updates.sponsorType = input.sponsorType;
+      if (input.amountNgn !== undefined) updates.amountNgn = input.amountNgn;
+      if (input.targetBeneficiaries !== undefined) updates.targetBeneficiaries = input.targetBeneficiaries;
+      if (targetState !== undefined) updates.targetState = targetState;
+      if (targetLga !== undefined) updates.targetLga = targetLga;
+      if (input.targetLocationLabel !== undefined) updates.targetLocationLabel = input.targetLocationLabel.trim() || null;
+      if (input.ageRangeLabel !== undefined) updates.ageRangeLabel = input.ageRangeLabel.trim() || null;
+      if (input.paymentReference !== undefined) updates.paymentReference = input.paymentReference.trim() || null;
+      if (input.notes !== undefined) updates.notes = input.notes.trim() || null;
+      if (input.sponsorVisibilityEnabled !== undefined) updates.sponsorVisibilityEnabled = input.sponsorVisibilityEnabled;
+      if (input.isShowcase !== undefined) updates.isShowcase = input.isShowcase;
+      if (input.status !== undefined) {
+        updates.status = input.status;
+        if ((input.status === 'ACTIVE' || input.status === 'CONFIRMED_BY_DBI') && !existing.confirmedAt) {
+          updates.confirmedAt = new Date();
+          updates.confirmedByAdminId = adminId;
+        }
+      }
+      if (uniqueProgramIds !== undefined) {
+        updates.programCount = uniqueProgramIds.length;
+      }
+
+      const [saved] = await tx
+        .update(sponsorships)
+        .set(updates)
+        .where(eq(sponsorships.id, sponsorshipId))
+        .returning();
+
+      if (uniqueProgramIds !== undefined) {
+        await tx.delete(sponsorshipPrograms).where(eq(sponsorshipPrograms.sponsorshipId, sponsorshipId));
+        await tx.insert(sponsorshipPrograms).values(
+          uniqueProgramIds.map((programId) => ({
+            sponsorshipId,
+            programId,
+          })),
+        );
+      }
+
+      await this.audit.record({
+        actorAdminId: adminId,
+        action: 'SPONSORSHIP_UPDATED_BY_SUPER_ADMIN',
+        targetType: 'SPONSORSHIP',
+        targetId: sponsorshipId,
+        metadata: {
+          updatedFields: Object.keys(updates).filter((field) => field !== 'updatedAt'),
+          ...(uniqueProgramIds ? { programIds: uniqueProgramIds } : {}),
+        },
+      }, tx);
+
+      return saved;
+    });
+
+    return this.buildImpactSummary(updated, false);
   }
 
   async confirmPayment(adminId: string, sponsorshipId: string, input: ConfirmSponsorshipPaymentDto) {
@@ -613,7 +732,12 @@ export class SponsorshipService {
       programCount: linkedPrograms.length || sponsorship.programCount,
       sponsorVisibilityEnabled: sponsorship.sponsorVisibilityEnabled,
       isShowcase: sponsorship.isShowcase,
-      ...(!publicShowcase && { paymentReference: sponsorship.paymentReference, invoiceNumber: sponsorship.invoiceNumber, receiptNumber: sponsorship.receiptNumber }),
+      ...(!publicShowcase && {
+        notes: sponsorship.notes,
+        paymentReference: sponsorship.paymentReference,
+        invoiceNumber: sponsorship.invoiceNumber,
+        receiptNumber: sponsorship.receiptNumber,
+      }),
       confirmedAt: sponsorship.confirmedAt,
       programs: linkedPrograms,
       metrics: {
