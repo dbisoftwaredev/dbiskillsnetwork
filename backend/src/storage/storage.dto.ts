@@ -37,3 +37,27 @@ export class SignedDownloadQueryDto {
   @MaxLength(300)
   key!: string;
 }
+
+export const ADMIN_MEDIA_FOLDERS = ['courses', 'sponsorships', 'opportunities'] as const;
+export type AdminMediaFolder = (typeof ADMIN_MEDIA_FOLDERS)[number];
+
+export const ADMIN_MEDIA_MIME_TYPES = ['image/webp', 'image/jpeg', 'image/png'] as const;
+export type AdminMediaMimeType = (typeof ADMIN_MEDIA_MIME_TYPES)[number];
+
+export const ADMIN_MEDIA_MAX_BYTES = 300_000;
+
+export class PresignAdminMediaDto {
+  @ApiProperty({ enum: ADMIN_MEDIA_FOLDERS, example: 'courses' })
+  @IsIn(ADMIN_MEDIA_FOLDERS)
+  folder!: AdminMediaFolder;
+
+  @ApiProperty({ enum: ADMIN_MEDIA_MIME_TYPES, example: 'image/webp' })
+  @IsIn(ADMIN_MEDIA_MIME_TYPES)
+  contentType!: AdminMediaMimeType;
+
+  @ApiProperty({ example: 185000, minimum: 1, maximum: ADMIN_MEDIA_MAX_BYTES })
+  @IsInt()
+  @Min(1)
+  @Max(ADMIN_MEDIA_MAX_BYTES)
+  sizeBytes!: number;
+}

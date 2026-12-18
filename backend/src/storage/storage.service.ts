@@ -1,6 +1,23 @@
+import { randomUUID } from 'node:crypto';
 import { BadRequestException, ForbiddenException, Injectable, ServiceUnavailableException } from '@nestjs/common';
-import { PresignUploadDto } from './storage.dto';
+import { ADMIN_MEDIA_FOLDERS, ADMIN_MEDIA_MAX_BYTES, ADMIN_MEDIA_MIME_TYPES, PresignAdminMediaDto, PresignUploadDto } from './storage.dto';
 import { buildScopedObjectKey, canReadObjectKey } from './storage.policy';
+
+const MIME_TO_EXT: Record<(typeof ADMIN_MEDIA_MIME_TYPES)[number], string> = {
+  'image/webp': 'webp',
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+};
+
+export function validatePublicMediaPath(folder: string, filename: string): string {
+  if (!ADMIN_MEDIA_FOLDERS.includes(folder as (typeof ADMIN_MEDIA_FOLDERS)[number])) {
+    throw new BadRequestException('Invalid media folder');
+  }
+  if (!/^[a-z0-9-]+\.(webp|jpg|jpeg|png)$/i.test(filename)) {
+    throw new BadRequestException('Invalid media filename');
+  }
+  return `public/${folder}/${filename}`;
+}
 
 type FilesInstance = {
   exists: (key: string) => Promise<boolean>;
@@ -70,6 +87,41 @@ export class StorageService {
       throw new ForbiddenException('You do not have permission to access this object');
     }
     return this.signObject(objectKey);
+  }
+
+  async presignAdminMedia(input: PresignAdminMediaDto) {
+    if (!Number.isInteger(input.sizeBytes) || input.sizeBytes < 1 || input.sizeBytes > ADMIN_MEDIA_MAX_BYTES) {
+      throw new BadRequestException(`Optimized image must be between 1 and ${ADMIN_MEDIA_MAX_BYTES} bytes`);
+    }
+    const ext = MIME_TO_EXT[input.contentType];
+    if (!ext) {
+      throw new BadRequestException('Unsupported image MIME type');
+    }
+    const { files, bucket } = await this.getClient();
+    const filename = `${randomUUID()}.${ext}`;
+    const objectKey = validatePublicMediaPath(input.folder, filename);
+    const expiresInSeconds = 300;
+    const signed = await files.signedUploadUrl(objectKey, {
+      expiresIn: expiresInSeconds,
+      contentType: input.contentType,
+    });
+    const uploadUrl = typeof signed === 'string' ? signed : signed.url;
+
+    return {
+      bucket,
+      objectKey,
+      uploadUrl,
+      publicUrl: `/api/v1/storage/public/${input.folder}/${filename}`,
+      contentType: input.contentType,
+      expiresInSeconds,
+    };
+  }
+
+  async getPublicMediaUrl(folder: string, filename: string) {
+    const objectKey = validatePublicMediaPath(folder, filename);
+    const { files } = await this.getClient();
+    const downloadUrl = await files.url(objectKey, { expiresIn: 3600 });
+    return { downloadUrl };
   }
 
   private async signObject(objectKey: string) {
