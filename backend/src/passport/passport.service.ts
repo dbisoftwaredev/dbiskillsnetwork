@@ -6,17 +6,22 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { AuditService } from '../audit/audit.service';
+import { AuthEmailService } from '../auth/email.service';
 import { DatabaseService } from '../database';
 import {
+  courseCertificateTemplates,
   credentialWalletItems,
   explorerSnapshots,
   organizationMembers,
   organizations,
   passportSkills,
+  programCohorts,
   programEnrollments,
+  programs,
   skills,
   talentProfiles,
   talentProfileEntries,
@@ -27,10 +32,15 @@ import {
 } from '../schema';
 import {
   AddPassportSkillDto,
+  AdminCertificatesQuery,
+  CreateCertificateDraftsDto,
   DecideRplDto,
   IssueCertificateDto,
   PrivateProfileEntryDto,
   SubmitCredentialDto,
+  UpdateAdminCertificateDto,
+  UpdateCertificateStatusDto,
+  UpdateCertificateTemplateDto,
   UpdateCredentialEvidenceDto,
   UpdatePassportVisibilityDto,
   UpdateTalentProfileDto,
@@ -50,6 +60,7 @@ export class PassportService {
     private readonly database: DatabaseService,
     private readonly audit: AuditService,
     private readonly storage: StorageService,
+    @Optional() private readonly email?: AuthEmailService,
   ) {}
 
   private async ensureTalentProfile(userId: string) {
@@ -352,15 +363,25 @@ export class PassportService {
       .limit(1);
     const skillViews = await this.fetchSkillViews(tp.userId);
     const published = await this.database.db.select({
-      id: credentialWalletItems.id, title: credentialWalletItems.title, issuer: credentialWalletItems.issuer,
+      id: credentialWalletItems.id,
+      title: sql<string>`coalesce(${courseCertificateTemplates.courseTitle}, ${credentialWalletItems.title})`,
+      issuer: credentialWalletItems.issuer,
       certificateNumber: credentialWalletItems.certificateNumber,
-      certificateTitle: credentialWalletItems.certificateTitle,
-      locationLabel: credentialWalletItems.locationLabel,
-      dateRangeLabel: credentialWalletItems.dateRangeLabel,
-      issueDate: credentialWalletItems.issueDate, expiryDate: credentialWalletItems.expiryDate,
-      verifiedAt: credentialWalletItems.decidedAt, mappedSkillIds: credentialWalletItems.mappedSkillIds,
-    }).from(credentialWalletItems).where(and(eq(credentialWalletItems.userId, tp.userId),
-      eq(credentialWalletItems.rplStatus, 'APPROVED'), eq(credentialWalletItems.publicVisible, true)));
+      certificateTitle: sql<string | null>`coalesce(${courseCertificateTemplates.heading}, ${credentialWalletItems.certificateTitle})`,
+      locationLabel: sql<string | null>`coalesce(${credentialWalletItems.locationLabel}, ${courseCertificateTemplates.locationLabel})`,
+      dateRangeLabel: sql<string | null>`coalesce(${credentialWalletItems.dateRangeLabel}, ${courseCertificateTemplates.dateRangeLabel})`,
+      issueDate: sql<string | null>`coalesce(${courseCertificateTemplates.issueDate}, ${credentialWalletItems.issueDate})`,
+      expiryDate: credentialWalletItems.expiryDate,
+      verifiedAt: credentialWalletItems.decidedAt,
+      mappedSkillIds: credentialWalletItems.mappedSkillIds,
+    }).from(credentialWalletItems)
+      .leftJoin(courseCertificateTemplates, eq(credentialWalletItems.certificateTemplateId, courseCertificateTemplates.id))
+      .where(and(
+        eq(credentialWalletItems.userId, tp.userId),
+        eq(credentialWalletItems.rplStatus, 'APPROVED'),
+        eq(credentialWalletItems.publicVisible, true),
+        or(isNull(credentialWalletItems.certificateStatus), eq(credentialWalletItems.certificateStatus, 'ISSUED')),
+      ));
     const credentials = published.filter(item => isCurrentCredential(item.expiryDate));
     const publicSkills = skillViews.filter(skill => skill.evidenceTier === 'VERIFIED' && skill.confidence === 'VERIFIED'
       && (skill.verificationSource !== 'RPL_CERTIFICATION'
@@ -470,12 +491,28 @@ export class PassportService {
     return item;
   }
 
-  listMyCredentials(userId: string) {
-    return this.database.db
-      .select()
+  async listMyCredentials(userId: string) {
+    const rows = await this.database.db
+      .select({
+        item: credentialWalletItems,
+        template: courseCertificateTemplates,
+      })
       .from(credentialWalletItems)
-      .where(eq(credentialWalletItems.userId, userId))
+      .leftJoin(courseCertificateTemplates, eq(credentialWalletItems.certificateTemplateId, courseCertificateTemplates.id))
+      .where(and(
+        eq(credentialWalletItems.userId, userId),
+        or(isNull(credentialWalletItems.certificateStatus), eq(credentialWalletItems.certificateStatus, 'ISSUED')),
+      ))
       .orderBy(desc(credentialWalletItems.createdAt));
+
+    return rows.map(({ item, template }) => ({
+      ...item,
+      title: template?.courseTitle || item.title,
+      certificateTitle: template?.heading || item.certificateTitle,
+      locationLabel: item.locationLabel || template?.locationLabel || null,
+      dateRangeLabel: item.dateRangeLabel || template?.dateRangeLabel || null,
+      issueDate: template?.issueDate || item.issueDate,
+    }));
   }
 
   async deleteMyCredential(userId: string, credentialId: string) {
@@ -639,19 +676,172 @@ export class PassportService {
     });
   }
 
-  async listAdminCertificates(q?: string, offset = 0, limit = 25) {
-    const conditions = [
-      eq(credentialWalletItems.rplStatus, 'APPROVED'),
-      or(isNotNull(credentialWalletItems.certificateNumber), isNotNull(credentialWalletItems.decidedByAdminId))!,
-    ];
-    if (q?.trim()) {
-      const pattern = `%${q.trim().toLowerCase()}%`;
+  private formatCohortDateRange(startDate?: string | null, endDate?: string | null): string | null {
+    if (!startDate) return null;
+    const fmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+    const s = new Date(`${startDate.slice(0, 10)}T00:00:00Z`);
+    if (!endDate) return Number.isNaN(s.getTime()) ? startDate : fmt.format(s);
+    const e = new Date(`${endDate.slice(0, 10)}T00:00:00Z`);
+    if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return `${startDate} – ${endDate}`;
+    if (s.getUTCFullYear() === e.getUTCFullYear() && s.getUTCMonth() === e.getUTCMonth()) {
+      const monthYear = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(e);
+      return `${s.getUTCDate()} – ${e.getUTCDate()} ${monthYear}`;
+    }
+    return `${fmt.format(s)} – ${fmt.format(e)}`;
+  }
+
+  private async countCertificatesForProgram(programId: string): Promise<number> {
+    const [row] = await this.database.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(credentialWalletItems)
+      .where(and(eq(credentialWalletItems.programId, programId), isNotNull(credentialWalletItems.certificateStatus)));
+    return row?.count ?? 0;
+  }
+
+  async getOrCreateCourseCertificateTemplate(programId: string) {
+    const [existing] = await this.database.db
+      .select()
+      .from(courseCertificateTemplates)
+      .where(eq(courseCertificateTemplates.programId, programId))
+      .limit(1);
+    if (existing) {
+      const certificateCount = await this.countCertificatesForProgram(programId);
+      return { ...existing, certificateCount };
+    }
+
+    const [program] = await this.database.db
+      .select({ id: programs.id, title: programs.title })
+      .from(programs)
+      .where(eq(programs.id, programId))
+      .limit(1);
+    if (!program) {
+      throw new NotFoundException('Course not found');
+    }
+
+    const [latestCohort] = await this.database.db
+      .select({
+        venue: programCohorts.venue,
+        state: programCohorts.state,
+        lga: programCohorts.lga,
+        startDate: programCohorts.startDate,
+        endDate: programCohorts.endDate,
+      })
+      .from(programCohorts)
+      .where(eq(programCohorts.programId, programId))
+      .orderBy(desc(programCohorts.startDate))
+      .limit(1);
+
+    const locationLabel = latestCohort
+      ? latestCohort.venue || (latestCohort.lga && latestCohort.state ? `${latestCohort.lga}, ${latestCohort.state}` : latestCohort.state || null)
+      : null;
+    const dateRangeLabel = latestCohort ? this.formatCohortDateRange(latestCohort.startDate, latestCohort.endDate) : null;
+    const issueDate = latestCohort ? (latestCohort.endDate || latestCohort.startDate || '').slice(0, 10) || null : null;
+
+    const [created] = await this.database.db
+      .insert(courseCertificateTemplates)
+      .values({
+        programId,
+        courseTitle: program.title,
+        heading: 'Certificate of Attendance',
+        bodyLine: 'has attended and completed the course',
+        locationLabel,
+        dateRangeLabel,
+        issueDate,
+        signatoryTitle: 'President/CEO',
+      })
+      .onConflictDoNothing()
+      .returning();
+
+    const template = created ?? (await this.database.db
+      .select()
+      .from(courseCertificateTemplates)
+      .where(eq(courseCertificateTemplates.programId, programId))
+      .limit(1))[0];
+
+    const certificateCount = await this.countCertificatesForProgram(programId);
+    return { ...template, certificateCount };
+  }
+
+  async updateCourseCertificateTemplate(adminId: string, templateId: string, input: UpdateCertificateTemplateDto) {
+    const [existing] = await this.database.db
+      .select()
+      .from(courseCertificateTemplates)
+      .where(eq(courseCertificateTemplates.id, templateId))
+      .limit(1);
+    if (!existing) {
+      throw new NotFoundException('Certificate template not found');
+    }
+
+    const now = new Date();
+    const [updated] = await this.database.db
+      .update(courseCertificateTemplates)
+      .set({
+        ...(input.courseTitle !== undefined ? { courseTitle: input.courseTitle.trim() } : {}),
+        ...(input.heading !== undefined ? { heading: input.heading.trim() } : {}),
+        ...(input.bodyLine !== undefined ? { bodyLine: input.bodyLine.trim() } : {}),
+        ...(input.locationLabel !== undefined ? { locationLabel: input.locationLabel?.trim() || null } : {}),
+        ...(input.dateRangeLabel !== undefined ? { dateRangeLabel: input.dateRangeLabel?.trim() || null } : {}),
+        ...(input.issueDate !== undefined ? { issueDate: input.issueDate?.trim() || null } : {}),
+        ...(input.signatoryTitle !== undefined ? { signatoryTitle: input.signatoryTitle.trim() } : {}),
+        updatedByAdminId: adminId,
+        updatedAt: now,
+      })
+      .where(eq(courseCertificateTemplates.id, templateId))
+      .returning();
+
+    await this.audit.record({
+      actorAdminId: adminId,
+      action: 'CERTIFICATE_TEMPLATE_UPDATED',
+      targetType: 'COURSE_CERTIFICATE_TEMPLATE',
+      targetId: templateId,
+      metadata: { programId: existing.programId, courseTitle: updated.courseTitle },
+    });
+
+    const certificateCount = await this.countCertificatesForProgram(existing.programId);
+    return { ...updated, certificateCount };
+  }
+
+  async getCertificateTemplateSample(templateId: string) {
+    const [template] = await this.database.db
+      .select()
+      .from(courseCertificateTemplates)
+      .where(eq(courseCertificateTemplates.id, templateId))
+      .limit(1);
+    if (!template) {
+      throw new NotFoundException('Certificate template not found');
+    }
+    return {
+      recipientName: 'Recipient Name',
+      courseTitle: template.courseTitle,
+      certificateTitle: template.heading,
+      bodyLine: template.bodyLine,
+      locationLabel: template.locationLabel,
+      dateRangeLabel: template.dateRangeLabel,
+      issueDate: template.issueDate,
+      signatoryTitle: template.signatoryTitle,
+      certificateNumber: 'DBI-CERT-0000-SAMPLE',
+      issuer: 'Digital Bridge Institute',
+      sample: true,
+    };
+  }
+
+  async listAdminCertificates(query: AdminCertificatesQuery) {
+    const conditions = [isNotNull(credentialWalletItems.certificateStatus)];
+    if (query.programId) {
+      conditions.push(eq(credentialWalletItems.programId, query.programId));
+    }
+    if (query.status) {
+      conditions.push(eq(credentialWalletItems.certificateStatus, query.status));
+    }
+    if (query.q?.trim()) {
+      const pattern = `%${query.q.trim().toLowerCase()}%`;
       conditions.push(
         or(
-          sql`lower(${credentialWalletItems.title}) like ${pattern}`,
-          sql`lower(coalesce(${credentialWalletItems.certificateNumber}, '')) like ${pattern}`,
-          sql`lower(${users.email}) like ${pattern}`,
+          sql`lower(coalesce(${credentialWalletItems.recipientName}, '')) like ${pattern}`,
           sql`lower(coalesce(${userProfiles.displayName}, '')) like ${pattern}`,
+          sql`lower(${users.email}) like ${pattern}`,
+          sql`lower(coalesce(${credentialWalletItems.certificateNumber}, '')) like ${pattern}`,
+          sql`lower(${credentialWalletItems.title}) like ${pattern}`,
         )!,
       );
     }
@@ -660,28 +850,341 @@ export class PassportService {
       .select({
         id: credentialWalletItems.id,
         userId: credentialWalletItems.userId,
-        displayName: userProfiles.displayName,
         email: users.email,
+        displayName: userProfiles.displayName,
+        recipientName: credentialWalletItems.recipientName,
         handle: talentProfiles.handle,
-        title: credentialWalletItems.title,
+        programId: credentialWalletItems.programId,
+        courseTitle: sql<string>`coalesce(${courseCertificateTemplates.courseTitle}, ${credentialWalletItems.title})`,
         certificateNumber: credentialWalletItems.certificateNumber,
-        certificateTitle: credentialWalletItems.certificateTitle,
-        issuer: credentialWalletItems.issuer,
+        certificateStatus: credentialWalletItems.certificateStatus,
         locationLabel: credentialWalletItems.locationLabel,
         dateRangeLabel: credentialWalletItems.dateRangeLabel,
-        issueDate: credentialWalletItems.issueDate,
-        rplStatus: credentialWalletItems.rplStatus,
-        publicVisible: credentialWalletItems.publicVisible,
-        createdAt: credentialWalletItems.createdAt,
+        issueDate: sql<string | null>`coalesce(${courseCertificateTemplates.issueDate}, ${credentialWalletItems.issueDate})`,
+        issuedAt: credentialWalletItems.issuedAt,
+        cancelledReason: credentialWalletItems.cancelledReason,
+        updatedAt: credentialWalletItems.updatedAt,
       })
       .from(credentialWalletItems)
       .innerJoin(users, eq(credentialWalletItems.userId, users.id))
       .leftJoin(userProfiles, eq(users.id, userProfiles.userId))
       .leftJoin(talentProfiles, eq(users.id, talentProfiles.userId))
+      .leftJoin(courseCertificateTemplates, eq(credentialWalletItems.certificateTemplateId, courseCertificateTemplates.id))
       .where(and(...conditions))
-      .orderBy(desc(credentialWalletItems.createdAt))
-      .offset(offset)
-      .limit(limit);
+      .orderBy(desc(credentialWalletItems.updatedAt), desc(credentialWalletItems.createdAt))
+      .offset(query.offset ?? 0)
+      .limit(query.limit ?? 25);
+  }
+
+  async getAdminCertificateCounts(programId?: string) {
+    const conditions = [isNotNull(credentialWalletItems.certificateStatus)];
+    if (programId) {
+      conditions.push(eq(credentialWalletItems.programId, programId));
+    }
+
+    const rows = await this.database.db
+      .select({
+        status: credentialWalletItems.certificateStatus,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(credentialWalletItems)
+      .where(and(...conditions))
+      .groupBy(credentialWalletItems.certificateStatus);
+
+    const counts = { ALL: 0, ISSUED: 0, DRAFT: 0, PENDING: 0, CANCELLED: 0 };
+    for (const row of rows) {
+      if (row.status && row.status in counts) {
+        counts[row.status] = row.count;
+        counts.ALL += row.count;
+      }
+    }
+    return counts;
+  }
+
+  async createCertificateDrafts(adminId: string, input: CreateCertificateDraftsDto) {
+    const template = await this.getOrCreateCourseCertificateTemplate(input.programId);
+
+    const userIdSet = new Set(input.userIds ?? []);
+    if (input.cohortId) {
+      const enrolledRows = await this.database.db
+        .select({ userId: programEnrollments.userId })
+        .from(programEnrollments)
+        .where(
+          and(
+            eq(programEnrollments.cohortId, input.cohortId),
+            inArray(programEnrollments.status, ['ENROLLED', 'IN_PROGRESS', 'COMPLETED']),
+          ),
+        );
+      for (const row of enrolledRows) {
+        userIdSet.add(row.userId);
+      }
+    }
+
+    const targetUserIds = Array.from(userIdSet);
+    if (targetUserIds.length === 0) {
+      throw new BadRequestException('No eligible enrolled trainees or selected users found');
+    }
+
+    const existingRows = await this.database.db
+      .select({ userId: credentialWalletItems.userId })
+      .from(credentialWalletItems)
+      .where(
+        and(
+          inArray(credentialWalletItems.userId, targetUserIds),
+          eq(credentialWalletItems.programId, input.programId),
+          isNotNull(credentialWalletItems.certificateStatus),
+          ne(credentialWalletItems.certificateStatus, 'CANCELLED'),
+        ),
+      );
+    const alreadyExistsSet = new Set(existingRows.map((row) => row.userId));
+
+    const userInfos = await this.database.db
+      .select({ id: users.id, email: users.email, displayName: userProfiles.displayName })
+      .from(users)
+      .leftJoin(userProfiles, eq(users.id, userProfiles.userId))
+      .where(inArray(users.id, targetUserIds));
+    const userInfoMap = new Map(userInfos.map((u) => [u.id, u]));
+
+    const year = template.issueDate && /^\d{4}/.test(template.issueDate)
+      ? template.issueDate.slice(0, 4)
+      : String(new Date().getUTCFullYear());
+
+    let createdCount = 0;
+    let skippedCount = 0;
+
+    await this.database.db.transaction(async (tx) => {
+      for (const userId of targetUserIds) {
+        if (alreadyExistsSet.has(userId)) {
+          skippedCount += 1;
+          continue;
+        }
+        const info = userInfoMap.get(userId);
+        if (!info) {
+          skippedCount += 1;
+          continue;
+        }
+        const certificateNumber = `DBI-CERT-${year}-${randomBytes(3).toString('hex').toUpperCase()}`;
+        await tx.insert(credentialWalletItems).values({
+          userId,
+          programId: input.programId,
+          certificateTemplateId: template.id,
+          certificateStatus: 'DRAFT',
+          recipientName: info.displayName?.trim() || info.email,
+          title: template.courseTitle,
+          certificateNumber,
+          certificateTitle: template.heading,
+          locationLabel: null,
+          dateRangeLabel: null,
+          issuer: 'Digital Bridge Institute',
+          documentName: `${certificateNumber}.pdf`,
+          documentSha256: createHash('sha256').update(certificateNumber).digest('hex'),
+          issueDate: template.issueDate,
+          mappedSkillIds: [],
+          rplRequested: false,
+          publicVisible: false,
+          rplStatus: 'PENDING',
+        });
+        createdCount += 1;
+      }
+
+      await this.audit.record(
+        {
+          actorAdminId: adminId,
+          action: 'CERTIFICATE_DRAFTED',
+          targetType: 'COURSE_CERTIFICATE_TEMPLATE',
+          targetId: template.id,
+          metadata: { programId: input.programId, cohortId: input.cohortId ?? null, createdCount, skippedCount },
+        },
+        tx,
+      );
+    });
+
+    return { createdCount, skippedCount };
+  }
+
+  async updateAdminCertificate(adminId: string, adminRole: string, id: string, input: UpdateAdminCertificateDto) {
+    const [existing] = await this.database.db
+      .select({
+        id: credentialWalletItems.id,
+        certificateStatus: credentialWalletItems.certificateStatus,
+        certificateNumber: credentialWalletItems.certificateNumber,
+      })
+      .from(credentialWalletItems)
+      .where(and(eq(credentialWalletItems.id, id), isNotNull(credentialWalletItems.certificateStatus)))
+      .limit(1);
+
+    if (!existing) {
+      throw new NotFoundException('Certificate not found');
+    }
+    if (existing.certificateStatus === 'CANCELLED') {
+      throw new BadRequestException('Cancelled certificates cannot be edited');
+    }
+    if (existing.certificateStatus === 'ISSUED' && adminRole !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('Only a Super Admin can edit issued certificates');
+    }
+
+    const [updated] = await this.database.db
+      .update(credentialWalletItems)
+      .set({
+        ...(input.recipientName !== undefined ? { recipientName: input.recipientName.trim() } : {}),
+        ...(input.locationLabel !== undefined ? { locationLabel: input.locationLabel?.trim() || null } : {}),
+        ...(input.dateRangeLabel !== undefined ? { dateRangeLabel: input.dateRangeLabel?.trim() || null } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(credentialWalletItems.id, id))
+      .returning();
+
+    await this.audit.record({
+      actorAdminId: adminId,
+      action: 'CERTIFICATE_EDITED',
+      targetType: 'CREDENTIAL_WALLET_ITEM',
+      targetId: id,
+      metadata: { certificateNumber: existing.certificateNumber, status: existing.certificateStatus },
+    });
+
+    return updated;
+  }
+
+  async updateCertificateStatus(adminId: string, adminRole: string, input: UpdateCertificateStatusDto) {
+    if (input.status === 'ISSUED' && adminRole !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('Only a Super Admin can issue certificates');
+    }
+    if (input.status === 'CANCELLED' && (!input.reason || input.reason.trim().length < 3)) {
+      throw new BadRequestException('A reason (at least 3 characters) is required to cancel certificates');
+    }
+
+    const uniqueIds = Array.from(new Set(input.ids));
+    const newlyIssued: Array<{ email: string; recipientName: string; courseTitle: string }> = [];
+    let updatedCount = 0;
+    let skippedCount = 0;
+
+    await this.database.db.transaction(async (tx) => {
+      const rows = await tx
+        .select({
+          id: credentialWalletItems.id,
+          certificateStatus: credentialWalletItems.certificateStatus,
+          recipientName: credentialWalletItems.recipientName,
+          title: credentialWalletItems.title,
+          email: users.email,
+          displayName: userProfiles.displayName,
+          templateCourseTitle: courseCertificateTemplates.courseTitle,
+        })
+        .from(credentialWalletItems)
+        .innerJoin(users, eq(credentialWalletItems.userId, users.id))
+        .leftJoin(userProfiles, eq(users.id, userProfiles.userId))
+        .leftJoin(courseCertificateTemplates, eq(credentialWalletItems.certificateTemplateId, courseCertificateTemplates.id))
+        .where(and(inArray(credentialWalletItems.id, uniqueIds), isNotNull(credentialWalletItems.certificateStatus)));
+
+      const now = new Date();
+      for (const row of rows) {
+        if (row.certificateStatus === input.status) {
+          skippedCount += 1;
+          continue;
+        }
+        if (row.certificateStatus === 'CANCELLED') {
+          skippedCount += 1;
+          continue;
+        }
+        if (row.certificateStatus === 'ISSUED' && adminRole !== 'SUPER_ADMIN') {
+          throw new ForbiddenException('Only a Super Admin can modify issued certificates');
+        }
+
+        const patch: Record<string, unknown> = {
+          certificateStatus: input.status,
+          updatedAt: now,
+        };
+        if (input.status === 'ISSUED') {
+          patch.rplStatus = 'APPROVED';
+          patch.publicVisible = true;
+          patch.issuedAt = now;
+          patch.issuedByAdminId = adminId;
+          patch.decidedByAdminId = adminId;
+          patch.decidedAt = now;
+        } else if (input.status === 'CANCELLED') {
+          patch.rplStatus = 'REVOKED';
+          patch.publicVisible = false;
+          patch.cancelledReason = input.reason!.trim();
+          patch.decidedByAdminId = adminId;
+          patch.decidedAt = now;
+        } else {
+          patch.rplStatus = 'PENDING';
+          patch.publicVisible = false;
+        }
+
+        await tx.update(credentialWalletItems).set(patch).where(eq(credentialWalletItems.id, row.id));
+        updatedCount += 1;
+
+        if (input.status === 'ISSUED') {
+          newlyIssued.push({
+            email: row.email,
+            recipientName: row.recipientName || row.displayName || row.email,
+            courseTitle: row.templateCourseTitle || row.title,
+          });
+        }
+      }
+
+      const actionMap: Record<UpdateCertificateStatusDto['status'], string> = {
+        DRAFT: 'CERTIFICATE_RETURNED_TO_DRAFT',
+        PENDING: 'CERTIFICATE_SUBMITTED',
+        ISSUED: 'CERTIFICATE_ISSUED',
+        CANCELLED: 'CERTIFICATE_CANCELLED',
+      };
+      await this.audit.record(
+        {
+          actorAdminId: adminId,
+          action: actionMap[input.status],
+          targetType: 'CREDENTIAL_WALLET_ITEM',
+          targetId: uniqueIds[0],
+          metadata: {
+            status: input.status,
+            updatedCount,
+            skippedCount,
+            reason: input.reason?.trim() || null,
+            emailTalents: input.status === 'ISSUED' ? Boolean(input.emailTalents) : false,
+          },
+        },
+        tx,
+      );
+    });
+
+    let emailedCount = 0;
+    if (input.status === 'ISSUED' && input.emailTalents && this.email && newlyIssued.length > 0) {
+      for (const item of newlyIssued) {
+        try {
+          await this.email.sendCertificateIssuedEmail(item.email, item.recipientName, item.courseTitle);
+          emailedCount += 1;
+        } catch {
+          // Do not fail issuance if an individual email delivery fails
+        }
+      }
+    }
+
+    return { updatedCount, skippedCount, emailedCount };
+  }
+
+  async deleteDraftCertificate(adminId: string, credentialId: string) {
+    const [existing] = await this.database.db
+      .select({ id: credentialWalletItems.id, certificateStatus: credentialWalletItems.certificateStatus, certificateNumber: credentialWalletItems.certificateNumber })
+      .from(credentialWalletItems)
+      .where(and(eq(credentialWalletItems.id, credentialId), isNotNull(credentialWalletItems.certificateStatus)))
+      .limit(1);
+    if (!existing) {
+      throw new NotFoundException('Certificate not found');
+    }
+    if (existing.certificateStatus !== 'DRAFT') {
+      throw new ConflictException('Only draft certificates can be deleted');
+    }
+
+    await this.database.db.delete(credentialWalletItems).where(eq(credentialWalletItems.id, credentialId));
+    await this.audit.record({
+      actorAdminId: adminId,
+      action: 'CERTIFICATE_DRAFT_DELETED',
+      targetType: 'CREDENTIAL_WALLET_ITEM',
+      targetId: credentialId,
+      metadata: { certificateNumber: existing.certificateNumber },
+    });
+
+    return { deleted: true, id: credentialId };
   }
 
   async issueCertificates(adminId: string, input: IssueCertificateDto) {

@@ -76,6 +76,17 @@ export class AuthEmailService {
     });
   }
 
+  async sendCertificateIssuedEmail(to: string, recipientName: string, courseTitle: string): Promise<void> {
+    const url = new URL('/talent/credentials', readConfig().appOrigin).toString();
+    const escape = (v: string) =>
+      v.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] ?? c));
+    await this.send(to, {
+      subject: `Your Digital Bridge Institute certificate is ready`,
+      textContent: `Hello ${recipientName},\n\nYour Digital Bridge Institute certificate for ${courseTitle} has been issued. View or print it anytime on ${BRAND_NAME}: ${url}`,
+      htmlContent: `<p>Hello ${escape(recipientName)},</p><p>Your Digital Bridge Institute certificate for <strong>${escape(courseTitle)}</strong> has been issued.</p><p><a href="${url.replaceAll('&', '&amp;')}">View your certificate</a></p>`,
+    });
+  }
+
   private async send(to: string, content: { subject: string; textContent: string; htmlContent: string }): Promise<void> {
     const config = readConfig();
     const hasBrevo = Boolean(config.brevoApiKey && config.brevoFromEmail);

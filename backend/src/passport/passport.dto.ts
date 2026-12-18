@@ -239,9 +239,141 @@ export class RplQueueQuery extends AdminPageQuery {
 export class AdminCertificatesQuery extends AdminPageQuery {
   @ApiPropertyOptional()
   @IsOptional()
+  @IsUUID('4')
+  programId?: string;
+
+  @ApiPropertyOptional({ enum: ['DRAFT', 'PENDING', 'ISSUED', 'CANCELLED'] })
+  @IsOptional()
+  @IsIn(['DRAFT', 'PENDING', 'ISSUED', 'CANCELLED'])
+  status?: 'DRAFT' | 'PENDING' | 'ISSUED' | 'CANCELLED';
+
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsString()
   @MaxLength(120)
   q?: string;
+}
+
+export class AdminCertificateCountsQuery {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID('4')
+  programId?: string;
+}
+
+export class CertificateTemplateQuery {
+  @ApiProperty()
+  @IsUUID('4')
+  programId!: string;
+}
+
+export class UpdateCertificateTemplateDto {
+  @ApiPropertyOptional({ maxLength: 160 })
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(160)
+  courseTitle?: string;
+
+  @ApiPropertyOptional({ maxLength: 80 })
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(80)
+  heading?: string;
+
+  @ApiPropertyOptional({ maxLength: 160 })
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(160)
+  bodyLine?: string;
+
+  @ApiPropertyOptional({ maxLength: 200, nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  locationLabel?: string | null;
+
+  @ApiPropertyOptional({ maxLength: 120, nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  dateRangeLabel?: string | null;
+
+  @ApiPropertyOptional({ maxLength: 20, nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  issueDate?: string | null;
+
+  @ApiPropertyOptional({ maxLength: 80 })
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(80)
+  signatoryTitle?: string;
+}
+
+export class CreateCertificateDraftsDto {
+  @ApiProperty()
+  @IsUUID('4')
+  programId!: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID('4')
+  cohortId?: string;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  userIds?: string[];
+}
+
+export class UpdateAdminCertificateDto {
+  @ApiPropertyOptional({ maxLength: 160 })
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(160)
+  recipientName?: string;
+
+  @ApiPropertyOptional({ maxLength: 200, nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  locationLabel?: string | null;
+
+  @ApiPropertyOptional({ maxLength: 120, nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  dateRangeLabel?: string | null;
+}
+
+export class UpdateCertificateStatusDto {
+  @ApiProperty({ type: [String] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @IsUUID('4', { each: true })
+  ids!: string[];
+
+  @ApiProperty({ enum: ['DRAFT', 'PENDING', 'ISSUED', 'CANCELLED'] })
+  @IsIn(['DRAFT', 'PENDING', 'ISSUED', 'CANCELLED'])
+  status!: 'DRAFT' | 'PENDING' | 'ISSUED' | 'CANCELLED';
+
+  @ApiPropertyOptional({ maxLength: 300 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  reason?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  emailTalents?: boolean;
 }
 
 export class IssueCertificateDto {

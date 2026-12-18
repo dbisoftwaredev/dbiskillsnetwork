@@ -396,6 +396,25 @@ export const talentProfiles = pgTable('talent_profiles', {
   uniqueIndex('talent_profiles_handle_unique').on(table.handle),
 ]);
 
+export const certificateStatusEnum = pgEnum('certificate_status', ['DRAFT', 'PENDING', 'ISSUED', 'CANCELLED']);
+
+export const courseCertificateTemplates = pgTable('course_certificate_templates', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  programId: uuid('program_id').notNull().references(() => programs.id, { onDelete: 'cascade' }),
+  courseTitle: varchar('course_title', { length: 160 }).notNull(),
+  heading: varchar('heading', { length: 80 }).default('Certificate of Attendance').notNull(),
+  bodyLine: varchar('body_line', { length: 160 }).default('has attended and completed the course').notNull(),
+  locationLabel: varchar('location_label', { length: 200 }),
+  dateRangeLabel: varchar('date_range_label', { length: 120 }),
+  issueDate: varchar('issue_date', { length: 20 }),
+  signatoryTitle: varchar('signatory_title', { length: 80 }).default('President/CEO').notNull(),
+  updatedByAdminId: uuid('updated_by_admin_id').references(() => platformAdmins.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex('course_cert_templates_program_unique').on(table.programId),
+]);
+
 export const credentialWalletItems = pgTable('credential_wallet_items', {
   id: uuid('id').defaultRandom().primaryKey(),
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
@@ -419,12 +438,20 @@ export const credentialWalletItems = pgTable('credential_wallet_items', {
   decidedByAdminId: uuid('decided_by_admin_id').references(() => platformAdmins.id),
   decisionReason: varchar('decision_reason', { length: 1000 }),
   decidedAt: timestamp('decided_at', { withTimezone: true }),
+  certificateTemplateId: uuid('certificate_template_id').references(() => courseCertificateTemplates.id, { onDelete: 'set null' }),
+  programId: uuid('program_id').references(() => programs.id, { onDelete: 'set null' }),
+  certificateStatus: certificateStatusEnum('certificate_status'),
+  recipientName: varchar('recipient_name', { length: 160 }),
+  issuedAt: timestamp('issued_at', { withTimezone: true }),
+  issuedByAdminId: uuid('issued_by_admin_id').references(() => platformAdmins.id),
+  cancelledReason: varchar('cancelled_reason', { length: 300 }),
   notes: varchar('notes', { length: 1000 }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index('credential_wallet_items_user_idx').on(table.userId, table.createdAt),
   index('credential_wallet_items_rpl_status_idx').on(table.rplStatus, table.createdAt),
+  index('credential_wallet_items_program_cert_status_idx').on(table.programId, table.certificateStatus),
   uniqueIndex('credential_wallet_items_cert_num_unique').on(table.certificateNumber),
 ]);
 

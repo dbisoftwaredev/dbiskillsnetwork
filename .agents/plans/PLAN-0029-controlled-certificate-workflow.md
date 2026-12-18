@@ -1,6 +1,6 @@
 # PLAN-0029: Controlled Certificate Workflow (Course Templates, Drafts, Super Admin Issuing)
 
-# Status: DRAFT
+# Status: COMPLETED
 # Updated at: 2026-12-18
 # Owner: Jed (full-stack)
 # Depends on: PLAN-0028 (auto-generated DBI certificates)
