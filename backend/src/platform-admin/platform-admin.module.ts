@@ -1,7 +1,8 @@
 import { PlatformUsersService } from './platform-users.service';
 import {
-  PortalUserDirectoryDto, PortalUserDirectoryResponse, PortalUserResponse,
+  PortalUserDirectoryDto, PortalUserDirectoryResponse, PortalUserEmailResponse, PortalUserResponse,
   PortalUserStatsDto, PortalUserStatsResponse, PortalUserStatusDto, PortalUserStatusResponse,
+  UpdatePortalUserEmailDto,
 } from './portal-user.dto';
 import { AdminPageQuery } from './admin-page.dto';
 import { Body, CanActivate, Controller, Delete, ExecutionContext, ForbiddenException, Get, Header, HttpCode, DefaultValuePipe, ParseIntPipe, Injectable, Module, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
@@ -576,6 +577,14 @@ class PortalUsersController {
   @Throttle(limited)
   setStatus(@Req() req: AdminRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: PortalUserStatusDto) {
     return this.users.setStatus(req.admin.id, id, body.suspended, body.reason.trim());
+  }
+
+  @Patch('users/:id/email')
+  @ApiOkResponse({ type: PortalUserEmailResponse })
+  @Header('Cache-Control', 'private, no-store')
+  @Throttle(limited)
+  updateEmail(@Req() req: AdminRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: UpdatePortalUserEmailDto) {
+    return this.users.updateEmail(req.admin.id, id, body.email);
   }
 }
 

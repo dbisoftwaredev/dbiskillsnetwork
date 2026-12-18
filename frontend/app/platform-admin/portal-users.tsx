@@ -132,6 +132,7 @@ export function UserDetail({ call, id }: { call: AdminCall; id: string }) {
   const [pending, setPending] = useState(false);
   const [confirmation, setConfirmation] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [emailOpen, setEmailOpen] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const user = detail.data;
@@ -169,11 +170,32 @@ export function UserDetail({ call, id }: { call: AdminCall; id: string }) {
             setMessage('Password reset requested for ' + user.email + '.');
           })}>Send reset link</button>
           {' '}
-          <button type="button" disabled={pending || passwordOpen} onClick={() => { setPasswordOpen(true); setConfirmation(false); }}>
+          <button type="button" disabled={pending || emailOpen} onClick={() => { setEmailOpen(true); setPasswordOpen(false); setConfirmation(false); }}>
+            Edit email
+          </button>
+          {' '}
+          <button type="button" disabled={pending || passwordOpen} onClick={() => { setPasswordOpen(true); setEmailOpen(false); setConfirmation(false); }}>
             Set password
           </button>
           {' '}
-          <button disabled={pending || confirmation} onClick={() => { setConfirmation(true); setPasswordOpen(false); }}>{action} account</button>
+          <button disabled={pending || confirmation} onClick={() => { setConfirmation(true); setPasswordOpen(false); setEmailOpen(false); }}>{action} account</button>
+          {emailOpen && (
+            <form method="post" aria-label={'Edit email for ' + user.email} onSubmit={(event) => {
+              event.preventDefault();
+              const email = String(new FormData(event.currentTarget).get('email') ?? '').trim().toLowerCase();
+              if (!email) { setError('Enter an email address.'); return; }
+              void run(async () => {
+                const updated = await call<{ id: string; email: string }>(path + '/email', { email }, 'PATCH');
+                setEmailOpen(false);
+                setMessage('Email updated to ' + updated.email + '. Existing sessions have been revoked.');
+                detail.retry();
+              });
+            }}>
+              <label>Email<input name="email" type="email" defaultValue={user.email} maxLength={254} required /></label>
+              <button disabled={pending}>Save email</button>
+              <button type="button" disabled={pending} onClick={() => setEmailOpen(false)}>Cancel</button>
+            </form>
+          )}
           {passwordOpen && (
             <DirectPasswordForm
               targetLabel={user.email}

@@ -416,3 +416,39 @@ test('super admin sets a user password and another admin password directly', asy
     { endpoint: 'users/public-user/password', body: { password: 'TalentPass1234!' } },
   ]);
 });
+
+test('super admin edits a user email directly without email verification', async ({ page }) => {
+  let user = {
+    id: 'public-user', email: 'typo@gmial.test', displayName: 'Test Talent',
+    accountType: 'TALENT', createdAt: '2026-12-01T00:00:00.000Z', emailVerifiedAt: null as string | null, suspendedAt: null,
+  };
+
+  await page.route('**/api/v1/admin/**', async (route) => {
+    const url = new URL(route.request().url());
+    const endpoint = url.pathname.split('/admin/')[1];
+    if (endpoint === 'auth/refresh') return route.fulfill({ json: { accessToken } });
+    if (endpoint === 'auth/me') return route.fulfill({ json: operator });
+    if (endpoint === 'overview') return route.fulfill({ json: {} });
+    if (endpoint === 'users/public-user' && route.request().method() === 'GET') return route.fulfill({ json: user });
+    expect(endpoint).toBe('users/public-user/email');
+    expect(route.request().method()).toBe('PATCH');
+    const body = route.request().postDataJSON() as { email: string };
+    if (body.email === 'taken@example.test') {
+      return route.fulfill({ status: 409, json: { message: 'An account with this email already exists' } });
+    }
+    user = { ...user, email: body.email, emailVerifiedAt: '2026-12-18T00:00:00.000Z' };
+    return route.fulfill({ json: { id: user.id, email: user.email, emailVerifiedAt: user.emailVerifiedAt } });
+  });
+
+  await page.goto('/platform-admin/users/public-user');
+  await page.getByRole('button', { name: 'Edit email', exact: true }).click();
+  const emailForm = page.getByRole('form', { name: 'Edit email for typo@gmial.test' });
+  await emailForm.getByLabel('Email', { exact: true }).fill('taken@example.test');
+  await emailForm.getByRole('button', { name: 'Save email' }).click();
+  await expect(page.getByText('An account with this email already exists')).toBeVisible();
+
+  await emailForm.getByLabel('Email', { exact: true }).fill('fixed@gmail.test');
+  await emailForm.getByRole('button', { name: 'Save email' }).click();
+  await expect(page.getByText('Email updated to fixed@gmail.test. Existing sessions have been revoked.')).toBeVisible();
+  await expect(page.locator('dd', { hasText: 'fixed@gmail.test' })).toBeVisible();
+});

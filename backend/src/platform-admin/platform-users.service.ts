@@ -1,7 +1,7 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { and, count, eq, gte, ilike, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database';
-import { accountSetupTokens, auditLogs, emailOtpChallenges, refreshTokens, userProfiles, users } from '../schema';
+import { accountSetupTokens, auditLogs, emailOtpChallenges, emailVerificationTokens, passwordResetTokens, refreshTokens, userProfiles, users } from '../schema';
 import { AdminPageQuery } from './admin-page.dto';
 
 const dayMs = 86_400_000;
@@ -97,6 +97,49 @@ export class PlatformUsersService {
         metadata: { reason },
       });
       return { suspendedAt };
+    });
+  }
+
+  async updateEmail(actorAdminId: string, id: string, emailInput: string) {
+    const nextEmail = emailInput.trim().toLowerCase();
+    return this.database.db.transaction(async (tx) => {
+      const [account] = await tx.select({
+        id: users.id,
+        email: users.email,
+        emailVerifiedAt: users.emailVerifiedAt,
+      }).from(users).where(eq(users.id, id)).for('update');
+      if (!account) throw new NotFoundException('Portal user not found');
+      if (account.email.toLowerCase() === nextEmail) {
+        return { id: account.id, email: account.email, emailVerifiedAt: account.emailVerifiedAt };
+      }
+
+      const [existing] = await tx.select({ id: users.id }).from(users)
+        .where(sql`lower(${users.email}) = ${nextEmail}`).limit(1);
+      if (existing) throw new ConflictException('An account with this email already exists');
+
+      const now = new Date();
+      const emailVerifiedAt = account.emailVerifiedAt ?? now;
+      await tx.update(users).set({
+        email: nextEmail,
+        emailVerifiedAt,
+        updatedAt: now,
+        sessionVersion: sql`${users.sessionVersion} + 1`,
+      }).where(eq(users.id, id));
+      await tx.update(refreshTokens).set({ revokedAt: now })
+        .where(and(eq(refreshTokens.userId, id), isNull(refreshTokens.revokedAt)));
+      await tx.update(passwordResetTokens).set({ consumedAt: now })
+        .where(and(eq(passwordResetTokens.userId, id), isNull(passwordResetTokens.consumedAt)));
+      await tx.delete(emailVerificationTokens).where(eq(emailVerificationTokens.userId, id));
+      await tx.delete(accountSetupTokens).where(eq(accountSetupTokens.userId, id));
+      await tx.delete(emailOtpChallenges).where(eq(emailOtpChallenges.userId, id));
+      await tx.insert(auditLogs).values({
+        actorAdminId,
+        targetId: id,
+        targetType: 'USER',
+        action: 'USER_EMAIL_UPDATED_BY_SUPER_ADMIN',
+        metadata: { previousEmail: account.email, newEmail: nextEmail },
+      });
+      return { id, email: nextEmail, emailVerifiedAt };
     });
   }
 

@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsIn, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { IsBoolean, IsEmail, IsIn, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import { AdminPageQuery } from './admin-page.dto';
 
 export class PortalUserDirectoryDto extends AdminPageQuery {
@@ -122,4 +122,22 @@ export class PortalUserStatsResponse {
 export class PortalUserStatusResponse {
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   suspendedAt!: string | null;
+}
+
+export class UpdatePortalUserEmailDto {
+  @ApiProperty({ example: 'user@example.com' })
+  @IsEmail()
+  @MaxLength(254)
+  email!: string;
+}
+
+export class PortalUserEmailResponse {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty()
+  email!: string;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  emailVerifiedAt!: string | null;
 }
