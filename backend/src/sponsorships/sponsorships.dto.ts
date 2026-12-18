@@ -102,6 +102,92 @@ export class ConfirmSponsorshipPaymentDto {
   notes?: string;
 }
 
+export class UpdateSponsorshipDto {
+  @ApiPropertyOptional({ example: 'Legacy of Traditions' })
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(160)
+  sponsorName?: string;
+
+  @ApiPropertyOptional({ enum: ['ORGANIZATION', 'INDIVIDUAL'] })
+  @IsOptional()
+  @IsEnum(['ORGANIZATION', 'INDIVIDUAL'])
+  sponsorType?: 'ORGANIZATION' | 'INDIVIDUAL';
+
+  @ApiPropertyOptional({ example: 15000000 })
+  @IsOptional()
+  @IsInt()
+  @Min(1000)
+  @Max(2147483647)
+  amountNgn?: number;
+
+  @ApiPropertyOptional({ example: 200, minimum: 1 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(2147483647)
+  targetBeneficiaries?: number;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @IsUUID('4', { each: true })
+  programIds?: string[];
+
+  @ApiPropertyOptional({ example: 'Delta' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  targetState?: string;
+
+  @ApiPropertyOptional({ example: 'Warri North' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  targetLga?: string;
+
+  @ApiPropertyOptional({ example: 'Benin River' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  targetLocationLabel?: string;
+
+  @ApiPropertyOptional({ example: '18-34' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  ageRangeLabel?: string;
+
+  @ApiPropertyOptional({ enum: ['PLEDGED', 'CONFIRMED_BY_DBI', 'ACTIVE', 'COMPLETED'] })
+  @IsOptional()
+  @IsEnum(['PLEDGED', 'CONFIRMED_BY_DBI', 'ACTIVE', 'COMPLETED'])
+  status?: 'PLEDGED' | 'CONFIRMED_BY_DBI' | 'ACTIVE' | 'COMPLETED';
+
+  @ApiPropertyOptional({ example: 'DBI-PAY-2026-0001' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  paymentReference?: string;
+
+  @ApiPropertyOptional({ maxLength: 1000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  notes?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  sponsorVisibilityEnabled?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  isShowcase?: boolean;
+}
+
 export class AddSponsoredCandidateDto {
   @ApiProperty({ description: 'Cohort UUID belonging to one of the sponsored programs' })
   @IsUUID()

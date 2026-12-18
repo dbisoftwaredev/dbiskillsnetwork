@@ -196,3 +196,91 @@ test('my sponsorships limits personal ownership to unlinked pledges and organiza
   });
   assert.deepEqual(await service.listMine('partner-1'), []);
 });
+
+test('super admin updates sponsorship details, programs, and records an audit event', async () => {
+  const row = {
+    id: '9c7be14b-be80-4ff0-9f48-84c2745bb3b1',
+    slug: 'old-sponsor',
+    sponsorName: 'Old Sponsor',
+    sponsorType: 'ORGANIZATION',
+    status: 'PLEDGED' as const,
+    amountNgn: 500000,
+    targetState: null as string | null,
+    targetLga: null as string | null,
+    targetLocationLabel: null as string | null,
+    targetBeneficiaries: 25,
+    ageRangeLabel: null as string | null,
+    programCount: 1,
+    sponsorVisibilityEnabled: true,
+    isShowcase: false,
+    paymentReference: null as string | null,
+    invoiceNumber: 'DBI-INV-2026-OLD',
+    receiptNumber: null as string | null,
+    confirmedByAdminId: null as string | null,
+    confirmedAt: null as Date | null,
+    notes: null as string | null,
+  };
+  const progId = '11111111-1111-4111-8111-111111111111';
+  const audits: Array<{ action?: string; actorAdminId?: string }> = [];
+  let deletedPrograms = false;
+  let insertedPrograms: unknown[] = [];
+
+  const selectQueue: unknown[] = [
+    [{ id: progId }], // foundPrograms check
+    [{ id: progId, slug: 'fiber-optics', title: 'Fibre Optics' }], // buildImpactSummary -> linkedPrograms
+    [], // buildImpactSummary -> enrollments
+  ];
+
+  const tx = {
+    update: () => ({
+      set: (data: object) => ({
+        where: () => ({ returning: async () => [Object.assign(row, data)] }),
+      }),
+    }),
+    delete: () => ({ where: async () => { deletedPrograms = true; } }),
+    insert: () => ({ values: async (vals: unknown[]) => { insertedPrograms = vals; } }),
+  };
+
+  let selectCall = 0;
+  const db = {
+    select: () => ({
+      from: () => ({
+        where: () => {
+          selectCall += 1;
+          if (selectCall <= 2) return { limit: async () => [row] }; // getSponsorshipOrThrow
+          return Promise.resolve(selectQueue.shift());
+        },
+        innerJoin: () => ({ where: async () => selectQueue.shift() }),
+      }),
+    }),
+    transaction: (run: (executor: typeof tx) => unknown) => run(tx),
+  };
+
+  const service = sponsorshipService(db, {
+    async record(entry: { action?: string; actorAdminId?: string }) {
+      audits.push(entry);
+    },
+  });
+
+  await assert.rejects(service.updateBySuperAdmin('super-1', row.id, {}), { status: 400 });
+
+  const updated = await service.updateBySuperAdmin('super-1', row.id, {
+    sponsorName: 'Updated Sponsor Title',
+    amountNgn: 2500000,
+    targetBeneficiaries: 100,
+    status: 'ACTIVE',
+    notes: 'Corrected by Super Admin',
+    programIds: [progId],
+  });
+
+  assert.equal(updated.sponsorName, 'Updated Sponsor Title');
+  assert.equal(updated.amountNgn, 2500000);
+  assert.equal(updated.targetBeneficiaries, 100);
+  assert.equal(updated.status, 'ACTIVE');
+  assert.equal(updated.notes, 'Corrected by Super Admin');
+  assert.equal(deletedPrograms, true);
+  assert.deepEqual(insertedPrograms, [{ sponsorshipId: row.id, programId: progId }]);
+  assert.equal(audits.length, 1);
+  assert.equal(audits[0].action, 'SPONSORSHIP_UPDATED_BY_SUPER_ADMIN');
+  assert.equal(audits[0].actorAdminId, 'super-1');
+});
