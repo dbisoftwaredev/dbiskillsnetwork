@@ -93,3 +93,120 @@ test('revokeIssuedCertificate marks certificate REVOKED and hides it from public
   assert.equal(updatedFields.publicVisible, false);
   assert.equal(audits[0]?.action, 'CERTIFICATE_REVOKED_BY_ADMIN');
 });
+
+test('updateCertificateStatus blocks DBI_ADMIN from setting ISSUED and requires reason for CANCELLED', async () => {
+  const service = makePassportService({}, []);
+  await assert.rejects(
+    () =>
+      service.updateCertificateStatus('admin-1', 'DBI_ADMIN', {
+        ids: ['44444444-4444-4444-8444-444444444444'],
+        status: 'ISSUED',
+      }),
+    /Super Admin/,
+  );
+
+  await assert.rejects(
+    () =>
+      service.updateCertificateStatus('admin-1', 'SUPER_ADMIN', {
+        ids: ['44444444-4444-4444-8444-444444444444'],
+        status: 'CANCELLED',
+        reason: ' ',
+      }),
+    /reason/i,
+  );
+});
+
+test('updateCertificateStatus lets SUPER_ADMIN issue PENDING certs, skips already ISSUED, and emails only newly issued', async () => {
+  const pendingId = '55555555-5555-4555-8555-555555555555';
+  const issuedId = '66666666-6666-4666-8666-666666666666';
+  const audits: Array<Record<string, unknown>> = [];
+  const emailsSent: Array<{ to: string; name: string; course: string }> = [];
+  const updatedIds: string[] = [];
+
+  const tx = {
+    select: () => ({
+      from: () => ({
+        innerJoin: () => ({
+          leftJoin: () => ({
+            leftJoin: () => ({
+              where: async () => [
+                {
+                  id: pendingId,
+                  certificateStatus: 'PENDING',
+                  recipientName: 'Timi Paul',
+                  title: 'DIGITAL ENTREPRENEURSHIP & FINANCIAL TECHNOLOGY',
+                  email: 'timipaul1@yopmail.com',
+                  displayName: 'Timi Paul',
+                  templateCourseTitle: 'DIGITAL ENTREPRENEURSHIP & FINANCIAL TECHNOLOGY',
+                },
+                {
+                  id: issuedId,
+                  certificateStatus: 'ISSUED',
+                  recipientName: 'Already Issued',
+                  title: 'DIGITAL ENTREPRENEURSHIP & FINANCIAL TECHNOLOGY',
+                  email: 'already@yopmail.com',
+                  displayName: 'Already Issued',
+                  templateCourseTitle: 'DIGITAL ENTREPRENEURSHIP & FINANCIAL TECHNOLOGY',
+                },
+              ],
+            }),
+          }),
+        }),
+      }),
+    }),
+    update: () => ({
+      set: () => ({
+        where: async () => {
+          updatedIds.push('updated');
+        },
+      }),
+    }),
+  };
+
+  const db = {
+    transaction: async <T>(fn: (txArg: unknown) => Promise<T>) => fn(tx),
+  };
+
+  const emailStub = {
+    sendCertificateIssuedEmail: async (to: string, name: string, course: string) => {
+      emailsSent.push({ to, name, course });
+    },
+  };
+
+  const service = new PassportService(
+    { db } as unknown as DatabaseService,
+    { record: async (entry: Record<string, unknown>) => { audits.push(entry); } } as unknown as AuditService,
+    {} as unknown as StorageService,
+    emailStub as never,
+  );
+
+  const res = await service.updateCertificateStatus('super-1', 'SUPER_ADMIN', {
+    ids: [pendingId, issuedId],
+    status: 'ISSUED',
+    emailTalents: true,
+  });
+
+  assert.deepEqual(res, { updatedCount: 1, skippedCount: 1, emailedCount: 1 });
+  assert.equal(updatedIds.length, 1);
+  assert.equal(emailsSent.length, 1);
+  assert.equal(emailsSent[0]?.to, 'timipaul1@yopmail.com');
+  assert.equal(audits[0]?.action, 'CERTIFICATE_ISSUED');
+});
+
+test('updateAdminCertificate blocks DBI_ADMIN from editing ISSUED certificates', async () => {
+  const certId = '77777777-7777-4777-8777-777777777777';
+  const db = {
+    select: () => ({
+      from: () => ({
+        where: () => ({
+          limit: async () => [{ id: certId, certificateStatus: 'ISSUED', certificateNumber: 'DBI-CERT-2027-ABC123' }],
+        }),
+      }),
+    }),
+  };
+  const service = makePassportService(db, []);
+  await assert.rejects(
+    () => service.updateAdminCertificate('admin-1', 'DBI_ADMIN', certId, { recipientName: 'New Name' }),
+    /Super Admin/,
+  );
+});

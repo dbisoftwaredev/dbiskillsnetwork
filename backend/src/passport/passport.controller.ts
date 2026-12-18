@@ -33,12 +33,18 @@ import { StorageService } from '../storage/storage.service';
 import { OptionalJwtAuthGuard } from './optional-jwt-auth.guard';
 import {
   AddPassportSkillDto,
+  AdminCertificateCountsQuery,
   AdminCertificatesQuery,
+  CertificateTemplateQuery,
+  CreateCertificateDraftsDto,
   DecideRplDto,
   IssueCertificateDto,
   SubmitCredentialDto,
   PrivateProfileEntryDto,
   RplQueueQuery,
+  UpdateAdminCertificateDto,
+  UpdateCertificateStatusDto,
+  UpdateCertificateTemplateDto,
   UpdateCredentialEvidenceDto,
   UpdateCredentialVisibilityDto,
   UpdatePassportVisibilityDto,
@@ -225,6 +231,41 @@ export class AdminRplController {
   }
 }
 
+@Controller('admin/certificate-templates')
+@UseGuards(ReportingAdminGuard)
+@ApiTags('DBI Admin')
+@ApiBearerAuth()
+@ApiForbiddenResponse({ description: 'DBI admin role is required' })
+export class AdminCertificateTemplatesController {
+  constructor(private readonly passport: PassportService) {}
+
+  @Get()
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Get or auto-create the course certificate template' })
+  getTemplate(@Query() query: CertificateTemplateQuery) {
+    return this.passport.getOrCreateCourseCertificateTemplate(query.programId);
+  }
+
+  @Patch(':id')
+  @UseGuards(IsolatedAdminGuard)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Update a course certificate template (applies to all certificates for the course)' })
+  updateTemplate(
+    @Req() request: AdminRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: UpdateCertificateTemplateDto,
+  ) {
+    return this.passport.updateCourseCertificateTemplate(request.admin.id, id, body);
+  }
+
+  @Get(':id/sample')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Get sample render data for a course certificate template' })
+  sample(@Param('id', ParseUUIDPipe) id: string) {
+    return this.passport.getCertificateTemplateSample(id);
+  }
+}
+
 @Controller('admin/certificates')
 @UseGuards(ReportingAdminGuard)
 @ApiTags('DBI Admin')
@@ -235,24 +276,60 @@ export class AdminCertificatesController {
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
-  @ApiOperation({ summary: 'List issued/approved certificates (DBI Admin / Sponsor Reporter)' })
+  @ApiOperation({ summary: 'List certificates filtered by course, status, or search query' })
   list(@Query() query: AdminCertificatesQuery) {
-    return this.passport.listAdminCertificates(query.q, query.offset, query.limit);
+    return this.passport.listAdminCertificates(query);
   }
 
-  @Post('issue')
+  @Get('counts')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Get per-tab certificate counts (ALL, ISSUED, DRAFT, PENDING, CANCELLED)' })
+  counts(@Query() query: AdminCertificateCountsQuery) {
+    return this.passport.getAdminCertificateCounts(query.programId);
+  }
+
+  @Post('drafts')
   @UseGuards(IsolatedAdminGuard)
   @Header('Cache-Control', 'private, no-store')
-  @ApiOperation({ summary: 'Auto-issue verified DBI course certificates to selected users or a cohort (DBI Admin)' })
-  issue(@Req() request: AdminRequest, @Body() body: IssueCertificateDto) {
-    return this.passport.issueCertificates(request.admin.id, body);
+  @ApiOperation({ summary: 'Create draft certificates from the course template (DBI Admin / Super Admin)' })
+  createDrafts(@Req() request: AdminRequest, @Body() body: CreateCertificateDraftsDto) {
+    return this.passport.createCertificateDrafts(request.admin.id, body);
+  }
+
+  @Post('status')
+  @UseGuards(IsolatedAdminGuard)
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Transition certificate status (ISSUED is Super Admin only; optional emailTalents)' })
+  updateStatus(@Req() request: AdminRequest, @Body() body: UpdateCertificateStatusDto) {
+    return this.passport.updateCertificateStatus(request.admin.id, request.admin.role, body);
+  }
+
+  @Patch(':id')
+  @UseGuards(IsolatedAdminGuard)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Edit certificate details (Super Admin may edit ISSUED certificates)' })
+  update(
+    @Req() request: AdminRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: UpdateAdminCertificateDto,
+  ) {
+    return this.passport.updateAdminCertificate(request.admin.id, request.admin.role, id, body);
   }
 
   @Delete(':id')
   @UseGuards(IsolatedAdminGuard)
   @Header('Cache-Control', 'private, no-store')
-  @ApiOperation({ summary: 'Revoke an issued certificate (DBI Admin)' })
-  revoke(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string) {
-    return this.passport.revokeIssuedCertificate(request.admin.id, id);
+  @ApiOperation({ summary: 'Delete a draft certificate (DBI Admin / Super Admin)' })
+  deleteDraft(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.passport.deleteDraftCertificate(request.admin.id, id);
+  }
+
+  @Post('issue')
+  @UseGuards(IsolatedAdminGuard)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Legacy direct issue endpoint' })
+  issue(@Req() request: AdminRequest, @Body() body: IssueCertificateDto) {
+    return this.passport.issueCertificates(request.admin.id, body);
   }
 }

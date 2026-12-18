@@ -13,6 +13,8 @@ export type DbiCertificateData = {
   issueDate?: string | null;
   issuer?: string | null;
   handle?: string | null;
+  bodyLine?: string | null;
+  signatoryTitle?: string | null;
 };
 
 function formatDisplayDate(value?: string | null): string {
@@ -30,9 +32,11 @@ function formatDisplayDate(value?: string | null): string {
 export function DbiCertificateModal({
   certificate,
   onClose,
+  sample = false,
 }: {
   certificate: DbiCertificateData;
   onClose: () => void;
+  sample?: boolean;
 }) {
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
 
@@ -196,6 +200,21 @@ export function DbiCertificateModal({
           font-size: 0.72rem;
           color: #475569;
         }
+        .dbi-cert-sample {
+          position: absolute;
+          inset: 0;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          pointer-events: none;
+          font-family: system-ui, -apple-system, sans-serif;
+          font-size: clamp(3rem, 11vw, 7rem);
+          font-weight: 900;
+          letter-spacing: 0.2em;
+          color: rgba(217, 171, 96, 0.22);
+          transform: rotate(-18deg);
+          z-index: 2;
+        }
         @media print {
           @page { size: landscape; margin: 0.4in; }
           body * { visibility: hidden !important; }
@@ -210,7 +229,7 @@ export function DbiCertificateModal({
       `}</style>
       <div className="dbi-cert-dialog">
         <div className="dbi-cert-bar">
-          <strong style={{ color: '#10263b' }}>Official DBI Certificate Preview</strong>
+          <strong style={{ color: '#10263b' }}>{sample ? 'Sample certificate (course template)' : 'Official DBI Certificate Preview'}</strong>
           <div style={{ display: 'flex', gap: '0.5rem' }}>
             <button type="button" className="pa-btn-secondary pa-btn-sm ui-button ui-button-secondary" onClick={() => window.print()}>
               Print / Save PDF
@@ -222,6 +241,7 @@ export function DbiCertificateModal({
         </div>
 
         <div className="dbi-cert-sheet">
+          {sample && <div className="dbi-cert-sample" aria-hidden="true">SAMPLE</div>}
           <div className="dbi-cert-inner">
             <div className="dbi-cert-watermark" aria-hidden="true">
               <svg width="240" height="240" viewBox="0 0 120 120" fill="none">
@@ -236,7 +256,7 @@ export function DbiCertificateModal({
             <p className="dbi-cert-type">{heading}</p>
             <p className="dbi-cert-lead">This is to certify that</p>
             <p className="dbi-cert-name">{certificate.recipientName}</p>
-            <p className="dbi-cert-lead">has attended and completed the course</p>
+            <p className="dbi-cert-lead">{certificate.bodyLine?.trim() || 'has attended and completed the course'}</p>
             <p className="dbi-cert-course">{certificate.courseTitle}</p>
             {(locationText || dateRangeText) && (
               <p className="dbi-cert-held">
@@ -247,8 +267,8 @@ export function DbiCertificateModal({
 
             <div className="dbi-cert-footer">
               <div>
-                <div className="dbi-cert-sig-script">DBI President/CEO</div>
-                <div className="dbi-cert-sig-line">President/CEO</div>
+                <div className="dbi-cert-sig-script">DBI {certificate.signatoryTitle?.trim() || 'President/CEO'}</div>
+                <div className="dbi-cert-sig-line">{certificate.signatoryTitle?.trim() || 'President/CEO'}</div>
               </div>
 
               <div className="dbi-cert-verify">
