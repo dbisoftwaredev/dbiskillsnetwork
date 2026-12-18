@@ -109,7 +109,7 @@ function ProgramCard({ program, forYou, enrolled, details }: { program: Program;
   return (
     <article className="dw-course">
       <div className="dw-course-photo">
-        <img src={`/images/people/${PATHWAYS[pathwayOfProgram(program)].photo}.webp`} alt="" width={1200} height={1500} loading="lazy" decoding="async" />
+        <img src={program.imageUrl || `/images/people/${PATHWAYS[pathwayOfProgram(program)].photo}.webp`} alt="" width={1200} height={1500} loading="lazy" decoding="async" />
         {forYou ? <span className="dw-tag dw-tag-signal">On your roadmap</span> : null}
       </div>
       <div className="dw-course-body">
@@ -157,9 +157,52 @@ export type RoadmapData = { role: string | null; programs: Program[]; enrolledCo
 
 const fits = (program: Program, pathway: ReturnType<typeof pathwayFor>) => programFits(program, pathway);
 
+function resolveRoadmap(role: string | null | undefined, programs: Program[]) {
+  const defaultCourse =
+    programs.find((p) => /digital entrepreneurship/i.test(p.title)) ??
+    programs.find((p) => p.slug === 'benin-river-ict-cloud-workplace-readiness') ??
+    programs[0];
+  const prioritizedPrograms = defaultCourse
+    ? [defaultCourse, ...programs.filter((p) => p.id !== defaultCourse.id)]
+    : programs;
+
+  const matched = roadmapFor(role, prioritizedPrograms, fits);
+  const roadmap =
+    matched ??
+    (defaultCourse
+      ? {
+          pathway: 'cloud' as const,
+          role: defaultCourse.title,
+          stages: [
+            {
+              id: 'learn-1',
+              name: 'Start here',
+              body: 'Begin with our featured Digital STEM League course and build practical digital entrepreneurship and fintech skills.',
+              programId: defaultCourse.id,
+            },
+            {
+              id: 'verify',
+              name: 'Get verified',
+              body: 'Add your skills and upload your certificates. Each one is checked before it can be shown.',
+              action: { label: 'Add a credential', href: '/talent/credentials' },
+            },
+            {
+              id: 'share',
+              name: 'Get found',
+              body: 'Share a public profile that only shows what has been verified.',
+              action: { label: 'View your profile', href: '/talent/profile' },
+            },
+          ],
+        }
+      : null);
+
+  return { roadmap, prioritizedPrograms };
+}
+
 /** The first thing on Home: where the journey starts for this person's target role. */
 export function RoadmapHero({ role, programs, enrolledCohorts, enrolledPrograms, details, verifiedCount }: RoadmapData) {
-  const roadmap = roadmapFor(role, programs, fits);
+  const { roadmap, prioritizedPrograms } = resolveRoadmap(role, programs);
+  const enrolledProgram = prioritizedPrograms.find((p) => enrolledPrograms.includes(p.id));
   if (!roadmap) {
     return (
       <section className="dw-scene" aria-labelledby="roadmap-heading">
@@ -178,7 +221,8 @@ export function RoadmapHero({ role, programs, enrolledCohorts, enrolledPrograms,
   const at = Math.max(states.indexOf('current'), 0);
   const stage = roadmap.stages[at];
   const pickId = recommendedProgramId(roadmap, enrolledPrograms);
-  const program = stage.programId ? programs.find((p) => p.id === pickId) : undefined;
+  const recommended = stage.programId ? prioritizedPrograms.find((p) => p.id === pickId) : undefined;
+  const program = enrolledProgram ?? recommended;
   return (
     <section className="dw-scene" aria-labelledby="roadmap-heading">
       <Hero3d view="side" />
@@ -188,7 +232,7 @@ export function RoadmapHero({ role, programs, enrolledCohorts, enrolledPrograms,
       {program ? (
         <div className="dw-pick">
           <div>
-            <p className="dw-slate">Recommended course</p>
+            <p className="dw-slate">{enrolledProgram ? 'Enrolled course' : 'Recommended course'}</p>
             <h3>{program.title}</h3>
             <p className="dw-meta">{programMeta(program, enrolledCohorts).line}</p>
           </div>
@@ -206,7 +250,8 @@ const STATE_LABEL = { done: 'Done', current: 'You are here', next: 'Up next' } a
 
 /** The full roadmap as a learning path: one rail, numbered stages, and the course to take at each. */
 export function RoadmapPath({ role, programs, enrolledCohorts, enrolledPrograms, details, verifiedCount }: RoadmapData) {
-  const roadmap = roadmapFor(role, programs, fits);
+  const { roadmap, prioritizedPrograms } = resolveRoadmap(role, programs);
+
   if (!roadmap) {
     return (
       <section className="dw-card">
@@ -219,8 +264,9 @@ export function RoadmapPath({ role, programs, enrolledCohorts, enrolledPrograms,
       </section>
     );
   }
+  const effectivePrograms = prioritizedPrograms;
   const states = stageStates(roadmap, enrolledPrograms, verifiedCount);
-  const courses = roadmap.stages.map((s) => programs.find((p) => p.id === s.programId)).filter((p): p is Program => Boolean(p));
+  const courses = roadmap.stages.map((s) => effectivePrograms.find((p) => p.id === s.programId)).filter((p): p is Program => Boolean(p));
   const begun = courses.filter((p) => enrolledPrograms.includes(p.id)).length;
   const weeks = courses.reduce((sum, p) => { const c = enrolledCohort(p, enrolledCohorts) ?? openCohort(p); return sum + (c ? cohortWeeks(c) ?? 0 : 0); }, 0);
   const areas = new Set(courses.flatMap((p) => p.categories.map((c) => c.slug))).size;
@@ -277,7 +323,7 @@ export function RoadmapPath({ role, programs, enrolledCohorts, enrolledPrograms,
               </div>
               {program && meta ? (
                 <article className="rm-course">
-                  <div className="rm-thumb"><img src={`/images/people/${PATHWAYS[pathwayOfProgram(program)].photo}.webp`} alt="" width={1200} height={1500} loading="lazy" decoding="async" /></div>
+                  <div className="rm-thumb"><img src={program.imageUrl || `/images/people/${PATHWAYS[pathwayOfProgram(program)].photo}.webp`} alt="" width={1200} height={1500} loading="lazy" decoding="async" /></div>
                   <div className="rm-course-body">
                     <h3>{program.title}</h3>
                     {meta.place ? <p className="dw-meta">{meta.place}</p> : null}

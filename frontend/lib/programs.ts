@@ -13,7 +13,7 @@ export type Cohort = {
   state: string; lga: string; venue: string | null; capacity: number;
 };
 export type Program = {
-  id: string; slug: string; title: string; description: string; level: string;
+  id: string; slug: string; title: string; description: string; level: string; imageUrl?: string | null;
   categories: ProgramCategory[]; cohorts: Cohort[];
 };
 export type ProgramList = { total: number; programs: Program[] };
