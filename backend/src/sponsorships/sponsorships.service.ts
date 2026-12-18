@@ -26,6 +26,7 @@ import {
 } from '../schema';
 import {
   AddSponsoredCandidateDto,
+  BulkAddSponsoredCandidatesDto,
   ConfirmSponsorshipPaymentDto,
   CreateSponsorshipDto,
   UpdateSponsorshipDto,
@@ -578,12 +579,223 @@ export class SponsorshipService {
     return enrollment;
   }
 
+  async listAllSponsoredRelations(
+    filters: { q?: string; sponsorshipId?: string; status?: string },
+    offset = 0,
+    limit = 25,
+  ) {
+    const conditions = [isNotNull(programEnrollments.sponsorshipId)];
+    if (filters.sponsorshipId) {
+      conditions.push(eq(programEnrollments.sponsorshipId, filters.sponsorshipId));
+    }
+    if (filters.status) {
+      conditions.push(eq(programEnrollments.status, filters.status as typeof programEnrollments.$inferSelect.status));
+    }
+    if (filters.q?.trim()) {
+      const pattern = `%${filters.q.trim().toLowerCase()}%`;
+      conditions.push(
+        or(
+          sql`lower(${users.email}) like ${pattern}`,
+          sql`lower(coalesce(${userProfiles.displayName}, '')) like ${pattern}`,
+          sql`lower(${sponsorships.sponsorName}) like ${pattern}`,
+          sql`lower(${programs.title}) like ${pattern}`,
+          sql`lower(${programCohorts.title}) like ${pattern}`,
+        )!,
+      );
+    }
+
+    return this.dbService.db
+      .select({
+        enrollmentId: programEnrollments.id,
+        userId: programEnrollments.userId,
+        email: users.email,
+        displayName: userProfiles.displayName,
+        sponsorshipId: sponsorships.id,
+        sponsorName: sponsorships.sponsorName,
+        sponsorshipStatus: sponsorships.status,
+        programId: programs.id,
+        programSlug: programs.slug,
+        programTitle: programs.title,
+        cohortId: programCohorts.id,
+        cohortTitle: programCohorts.title,
+        status: programEnrollments.status,
+        ageBand: programEnrollments.ageBand,
+        notes: programEnrollments.notes,
+        enrolledAt: programEnrollments.enrolledAt,
+      })
+      .from(programEnrollments)
+      .innerJoin(sponsorships, eq(programEnrollments.sponsorshipId, sponsorships.id))
+      .innerJoin(users, eq(programEnrollments.userId, users.id))
+      .leftJoin(userProfiles, eq(users.id, userProfiles.userId))
+      .innerJoin(programCohorts, eq(programEnrollments.cohortId, programCohorts.id))
+      .innerJoin(programs, eq(programCohorts.programId, programs.id))
+      .where(and(...conditions))
+      .orderBy(desc(programEnrollments.enrolledAt))
+      .offset(offset)
+      .limit(limit);
+  }
+
+  async bulkAddCandidates(adminId: string, sponsorshipId: string, input: BulkAddSponsoredCandidatesDto) {
+    await this.getSponsorshipOrThrow(sponsorshipId);
+
+    const [cohort] = await this.dbService.db
+      .select()
+      .from(programCohorts)
+      .where(eq(programCohorts.id, input.cohortId))
+      .limit(1);
+    if (!cohort) {
+      throw new NotFoundException('Cohort not found');
+    }
+
+    const [linkedProgram] = await this.dbService.db
+      .select({ id: sponsorshipPrograms.id })
+      .from(sponsorshipPrograms)
+      .where(
+        and(
+          eq(sponsorshipPrograms.sponsorshipId, sponsorshipId),
+          eq(sponsorshipPrograms.programId, cohort.programId),
+        ),
+      )
+      .limit(1);
+    if (!linkedProgram) {
+      throw new BadRequestException('Selected cohort does not belong to a program covered by this sponsorship');
+    }
+
+    const uniqueUserIds = Array.from(new Set(input.userIds));
+    const foundUsers = await this.dbService.db
+      .select({ id: users.id })
+      .from(users)
+      .where(inArray(users.id, uniqueUserIds));
+    const foundSet = new Set(foundUsers.map((row) => row.id));
+
+    const existingRows = await this.dbService.db
+      .select({
+        id: programEnrollments.id,
+        userId: programEnrollments.userId,
+        sponsorshipId: programEnrollments.sponsorshipId,
+        notes: programEnrollments.notes,
+        enrolledAt: programEnrollments.enrolledAt,
+      })
+      .from(programEnrollments)
+      .where(and(eq(programEnrollments.cohortId, input.cohortId), inArray(programEnrollments.userId, uniqueUserIds)));
+    const existingByUser = new Map(existingRows.map((row) => [row.userId, row]));
+
+    const results: Array<{ userId: string; outcome: 'linked' | 'attached' | 'skipped'; enrollmentId?: string; reason?: string }> = [];
+    let linkedCount = 0;
+    let attachedExistingCount = 0;
+    let skippedCount = 0;
+
+    for (const userId of uniqueUserIds) {
+      if (!foundSet.has(userId)) {
+        skippedCount += 1;
+        results.push({ userId, outcome: 'skipped', reason: 'User not found' });
+        continue;
+      }
+      const existing = existingByUser.get(userId);
+      if (existing) {
+        if (existing.sponsorshipId !== null) {
+          skippedCount += 1;
+          results.push({ userId, outcome: 'skipped', reason: 'Already sponsored in this cohort' });
+          continue;
+        }
+        const linkedIndicator = `Linked to sponsorship from existing un-sponsored enrollment (${existing.enrolledAt.toISOString().slice(0, 10)}); review for external refund if applicable.`;
+        const combinedNotes = [existing.notes, input.notes?.trim(), linkedIndicator].filter(Boolean).join(' | ').slice(0, 500);
+        await this.dbService.db
+          .update(programEnrollments)
+          .set({
+            sponsorshipId,
+            ...(input.ageBand !== undefined && { ageBand: input.ageBand.trim() || null }),
+            notes: combinedNotes,
+          })
+          .where(eq(programEnrollments.id, existing.id));
+        attachedExistingCount += 1;
+        results.push({ userId, outcome: 'attached', enrollmentId: existing.id });
+        continue;
+      }
+
+      const [created] = await this.dbService.db
+        .insert(programEnrollments)
+        .values({
+          cohortId: input.cohortId,
+          userId,
+          sponsorshipId,
+          status: 'PENDING_APPROVAL',
+          ageBand: input.ageBand?.trim() || null,
+          notes: input.notes?.trim() || null,
+        })
+        .returning({ id: programEnrollments.id });
+      linkedCount += 1;
+      results.push({ userId, outcome: 'linked', enrollmentId: created.id });
+    }
+
+    await this.audit.record({
+      actorAdminId: adminId,
+      action: 'SPONSORSHIP_CANDIDATES_BULK_LINKED',
+      targetType: 'SPONSORSHIP',
+      targetId: sponsorshipId,
+      metadata: {
+        cohortId: input.cohortId,
+        requestedCount: uniqueUserIds.length,
+        linkedCount,
+        attachedExistingCount,
+        skippedCount,
+      },
+    });
+
+    return { linkedCount, attachedExistingCount, skippedCount, results };
+  }
+
+  async unlinkCandidate(adminId: string, sponsorshipId: string, enrollmentId: string, removeEnrollment = false) {
+    await this.getSponsorshipOrThrow(sponsorshipId);
+
+    const [existing] = await this.dbService.db
+      .select({ id: programEnrollments.id, userId: programEnrollments.userId })
+      .from(programEnrollments)
+      .where(and(eq(programEnrollments.id, enrollmentId), eq(programEnrollments.sponsorshipId, sponsorshipId)))
+      .limit(1);
+    if (!existing) {
+      throw new NotFoundException('Sponsored candidate enrollment not found');
+    }
+
+    if (removeEnrollment) {
+      await this.dbService.db.delete(programEnrollments).where(eq(programEnrollments.id, enrollmentId));
+    } else {
+      await this.dbService.db
+        .update(programEnrollments)
+        .set({ sponsorshipId: null })
+        .where(eq(programEnrollments.id, enrollmentId));
+    }
+
+    await this.audit.record({
+      actorAdminId: adminId,
+      action: 'SPONSORSHIP_CANDIDATE_UNLINKED',
+      targetType: 'PROGRAM_ENROLLMENT',
+      targetId: enrollmentId,
+      metadata: {
+        sponsorshipId,
+        candidateUserId: existing.userId,
+        removeEnrollment,
+      },
+    });
+
+    return { unlinked: true, removedEnrollment: removeEnrollment, enrollmentId };
+  }
+
   async updateCandidate(
     actor: string | { adminId: string },
     sponsorshipId: string,
     enrollmentId: string,
     input: UpdateSponsoredCandidateDto,
   ) {
+    if (
+      input.status === undefined &&
+      input.ageBand === undefined &&
+      input.notes === undefined &&
+      input.cohortId === undefined
+    ) {
+      throw new BadRequestException('Provide at least one field to update');
+    }
+
     const sponsorship = await this.getSponsorshipOrThrow(sponsorshipId);
     if (typeof actor === 'string') await this.assertCanManageSponsorship(actor, sponsorship);
 
@@ -596,21 +808,54 @@ export class SponsorshipService {
       throw new NotFoundException('Sponsored candidate enrollment not found');
     }
 
-    if (existing.status === input.status) return existing;
-    if (!SEAT_STATUSES.some(status => status === existing.status) || !canChangeEnrollment(existing.status, input.status)) {
-      throw new ConflictException('Platform Admin approval is required before changing attendance status');
+    const updates: Partial<typeof programEnrollments.$inferInsert> = {};
+
+    if (input.status !== undefined && input.status !== existing.status) {
+      if (!SEAT_STATUSES.some(status => status === existing.status) || !canChangeEnrollment(existing.status, input.status)) {
+        throw new ConflictException('Platform Admin approval is required before changing attendance status');
+      }
+      updates.status = input.status;
+      if (input.status === 'COMPLETED') updates.completedAt = new Date();
     }
+
+    if (input.ageBand !== undefined) updates.ageBand = input.ageBand.trim() || null;
+    if (input.notes !== undefined) updates.notes = input.notes.trim() || null;
+
+    if (input.cohortId !== undefined && input.cohortId !== existing.cohortId) {
+      const [cohort] = await this.dbService.db
+        .select()
+        .from(programCohorts)
+        .where(eq(programCohorts.id, input.cohortId))
+        .limit(1);
+      if (!cohort) throw new NotFoundException('Cohort not found');
+      const [linkedProgram] = await this.dbService.db
+        .select({ id: sponsorshipPrograms.id })
+        .from(sponsorshipPrograms)
+        .where(and(eq(sponsorshipPrograms.sponsorshipId, sponsorshipId), eq(sponsorshipPrograms.programId, cohort.programId)))
+        .limit(1);
+      if (!linkedProgram) {
+        throw new BadRequestException('Selected cohort does not belong to a program covered by this sponsorship');
+      }
+      const [duplicate] = await this.dbService.db
+        .select({ id: programEnrollments.id })
+        .from(programEnrollments)
+        .where(and(eq(programEnrollments.cohortId, input.cohortId), eq(programEnrollments.userId, existing.userId)))
+        .limit(1);
+      if (duplicate) {
+        throw new ConflictException('Candidate already has an enrollment in the target cohort');
+      }
+      updates.cohortId = input.cohortId;
+    }
+
+    if (Object.keys(updates).length === 0) return existing;
 
     const [updated] = await this.dbService.db
       .update(programEnrollments)
-      .set({
-        status: input.status,
-        completedAt: input.status === 'COMPLETED' ? new Date() : existing.completedAt,
-      })
+      .set(updates)
       .where(and(eq(programEnrollments.id, enrollmentId), eq(programEnrollments.status, existing.status)))
       .returning();
 
-    if (!updated) throw new ConflictException('Platform Admin must approve enrollment before attendance status can change');
+    if (!updated) throw new ConflictException('Enrollment status changed concurrently; please retry');
 
     await this.audit.record({
       ...(typeof actor === 'string' ? { actorUserId: actor } : { actorAdminId: actor.adminId }),
@@ -619,7 +864,7 @@ export class SponsorshipService {
       targetId: enrollmentId,
       metadata: {
         sponsorshipId,
-        status: input.status,
+        updatedFields: Object.keys(updates),
       },
     });
 

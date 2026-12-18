@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import { AwardIcon, BookIcon, BriefcaseIcon, BuildingIcon, HeartIcon } from './icons';
 import { UserAutocomplete, type AdminUserOption } from './user-autocomplete';
 
-export type OperationsPage = 'verifications' | 'rpl' | 'categories' | 'programs' | 'sponsorships' | 'opportunities' | 'talents' | 'audit';
+export type OperationsPage = 'verifications' | 'rpl' | 'categories' | 'programs' | 'sponsorships' | 'sponsored-talents' | 'opportunities' | 'talents' | 'audit';
 export type AdminCall = <T>(path: string, body?: object, method?: string) => Promise<T>;
 type Status = { error: string; busy: boolean; notice: string };
 const statesUrl = '/api/v1/locations/states';
@@ -2073,6 +2073,538 @@ function Talents({ call }: { call: AdminCall }) {
   );
 }
 
+type SponsoredRelationRow = {
+  enrollmentId: string;
+  userId: string;
+  email: string;
+  displayName: string | null;
+  sponsorshipId: string;
+  sponsorName: string;
+  sponsorshipStatus: string;
+  programId: string;
+  programSlug: string;
+  programTitle: string;
+  cohortId: string;
+  cohortTitle: string;
+  status: string;
+  ageBand: string | null;
+  notes: string | null;
+  enrolledAt: string;
+};
+
+type BulkMatchResponse = {
+  linkedCount: number;
+  attachedExistingCount: number;
+  skippedCount: number;
+};
+
+function SponsoredTalents({ call, readOnly = false }: { call: AdminCall; readOnly?: boolean }) {
+  const [tab, setTab] = useState<'relations' | 'match'>('relations');
+  const work = useWork();
+
+  // Relations tab state
+  const [relQuery, setRelQuery] = useState('');
+  const [relSponsorshipId, setRelSponsorshipId] = useState('');
+  const [relStatus, setRelStatus] = useState('');
+  const [editing, setEditing] = useState<SponsoredRelationRow | null>(null);
+  const relParams = new URLSearchParams();
+  if (relQuery.trim()) relParams.set('q', relQuery.trim());
+  if (relSponsorshipId) relParams.set('sponsorshipId', relSponsorshipId);
+  if (relStatus) relParams.set('status', relStatus);
+  const relQs = relParams.toString();
+  const relations = useAdminList<SponsoredRelationRow>(call, '/sponsorships/relations' + (relQs ? '?' + relQs : ''));
+
+  const sponsorships = useResource<Sponsor[]>(call, '/sponsorships?limit=100');
+  const programs = useResource<Program[]>(call, '/programs');
+  const editingSponsorshipImpact = useResource<Impact>(
+    call,
+    editing ? '/sponsorships/' + editing.sponsorshipId : null,
+  );
+
+  // Bulk Match tab state
+  const [talentQuery, setTalentQuery] = useState('');
+  const [talentSponsored, setTalentSponsored] = useState('no');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [targetSponsorshipId, setTargetSponsorshipId] = useState('');
+  const [targetCohortId, setTargetCohortId] = useState('');
+  const [bulkSummary, setBulkSummary] = useState('');
+  const talentParams = new URLSearchParams();
+  if (talentQuery.trim()) talentParams.set('q', talentQuery.trim());
+  if (talentSponsored) talentParams.set('sponsored', talentSponsored);
+  const talentQs = talentParams.toString();
+  const talents = useAdminList<TalentDirectoryRow>(call, !readOnly && tab === 'match' ? '/talents' + (talentQs ? '?' + talentQs : '') : null);
+  const targetImpact = useResource<Impact>(call, targetSponsorshipId ? '/sponsorships/' + targetSponsorshipId : null);
+
+  const visibleTalentIds = (talents.data ?? []).map((row) => row.id);
+  const allVisibleSelected = visibleTalentIds.length > 0 && visibleTalentIds.every((id) => selectedIds.includes(id));
+
+  const targetCohorts = (programs.data ?? [])
+    .filter((prog) => targetImpact.data?.programs.some((covered) => covered.id === prog.id))
+    .flatMap((prog) =>
+      prog.cohorts.map((cohort) => ({
+        id: cohort.id,
+        label: `${prog.title} · ${cohort.title} (${cohort.status})`,
+      })),
+    );
+
+  const editingCohorts = (programs.data ?? [])
+    .filter((prog) => editingSponsorshipImpact.data?.programs.some((covered) => covered.id === prog.id))
+    .flatMap((prog) =>
+      prog.cohorts.map((cohort) => ({
+        id: cohort.id,
+        label: `${prog.title} · ${cohort.title}`,
+      })),
+    );
+
+  function toggleAllVisible() {
+    if (allVisibleSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !visibleTalentIds.includes(id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...visibleTalentIds])));
+    }
+  }
+
+  function toggleOne(id: string) {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  }
+
+  return (
+    <div className="pa-stack">
+      <div className="pa-page-head">
+        <div>
+          <h1>Sponsored talents</h1>
+          <p className="pa-page-sub">
+            {readOnly
+              ? 'View all funded Talent-to-Sponsorship assignments and enrollment progress.'
+              : 'Select multiple talents to match them to a specific sponsorship, or update and unlink existing assignments.'}
+          </p>
+        </div>
+        {!readOnly && (
+          <div className="actions">
+            <button
+              type="button"
+              className={tab === 'relations' ? 'pa-btn' : 'pa-btn-secondary'}
+              onClick={() => setTab('relations')}
+            >
+              Manage sponsored talents
+            </button>
+            <button
+              type="button"
+              className={tab === 'match' ? 'pa-btn' : 'pa-btn-secondary'}
+              onClick={() => setTab('match')}
+            >
+              Match talents in bulk
+            </button>
+          </div>
+        )}
+      </div>
+
+      <StateMessage error={relations.error || talents.error || sponsorships.error || programs.error} />
+      <StateMessage {...work} />
+      {bulkSummary && <p role="status" className="pa-status-banner">{bulkSummary}</p>}
+
+      {(readOnly || tab === 'relations') ? (
+        <div className="pa-stack">
+          {editing && !readOnly && (
+            <section className="pa-card">
+              <div className="pa-card-head">
+                <h2>Edit assignment · {editing.displayName || editing.email}</h2>
+                <button type="button" className="pa-btn-secondary pa-btn-sm" onClick={() => setEditing(null)}>
+                  Close
+                </button>
+              </div>
+              <p className="pa-meta" style={{ marginBottom: '0.75rem' }}>
+                Sponsorship: <strong>{editing.sponsorName}</strong>
+              </p>
+              <form
+                method="post"
+                onSubmit={(event) =>
+                  submit(
+                    event,
+                    work,
+                    async (data) => {
+                      await call(
+                        '/sponsorships/' + editing.sponsorshipId + '/candidates/' + editing.enrollmentId,
+                        {
+                          status: text(data, 'status') || undefined,
+                          cohortId: text(data, 'cohortId') || undefined,
+                          ageBand: text(data, 'ageBand'),
+                          notes: text(data, 'notes'),
+                        },
+                        'PATCH',
+                      );
+                      setEditing(null);
+                      await relations.reload();
+                    },
+                    'Sponsored talent assignment updated.',
+                  )
+                }
+                key={editing.enrollmentId + '-' + editing.status + '-' + editing.cohortId}
+              >
+                <div className="pa-filter-row">
+                  <label>
+                    Enrollment status
+                    {['ENROLLED', 'IN_PROGRESS', 'COMPLETED'].includes(editing.status) ? (
+                      <select name="status" defaultValue={editing.status}>
+                        <option value="ENROLLED">ENROLLED</option>
+                        <option value="IN_PROGRESS">IN_PROGRESS</option>
+                        <option value="COMPLETED">COMPLETED</option>
+                      </select>
+                    ) : (
+                      <input value={editing.status} disabled />
+                    )}
+                  </label>
+                  <label>
+                    Cohort
+                    <select name="cohortId" defaultValue={editing.cohortId}>
+                      {editingCohorts.length ? (
+                        editingCohorts.map((cohort) => (
+                          <option key={cohort.id} value={cohort.id}>{cohort.label}</option>
+                        ))
+                      ) : (
+                        <option value={editing.cohortId}>{editing.programTitle} · {editing.cohortTitle}</option>
+                      )}
+                    </select>
+                  </label>
+                  <label>
+                    Age band
+                    <input name="ageBand" maxLength={40} placeholder="e.g. 18-24" defaultValue={editing.ageBand ?? ''} />
+                  </label>
+                </div>
+                <label>
+                  Notes
+                  <textarea name="notes" maxLength={500} defaultValue={editing.notes ?? ''} />
+                </label>
+                <button disabled={work.busy}>Save assignment changes</button>
+              </form>
+            </section>
+          )}
+
+          <section className="pa-card">
+            <div className="pa-filter-row" style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
+              <label style={{ flex: '1 1 220px', marginBottom: 0 }}>
+                Search talent, sponsorship, or course
+                <input
+                  type="search"
+                  value={relQuery}
+                  placeholder="Name, email, sponsorship, or course"
+                  onChange={(event) => {
+                    setRelQuery(event.target.value);
+                    relations.setOffset(0);
+                  }}
+                />
+              </label>
+              <label style={{ flex: '0 1 240px', marginBottom: 0 }}>
+                Filter by sponsorship
+                <select
+                  value={relSponsorshipId}
+                  onChange={(event) => {
+                    setRelSponsorshipId(event.target.value);
+                    relations.setOffset(0);
+                  }}
+                >
+                  <option value="">All sponsorships</option>
+                  {(sponsorships.data ?? []).map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.sponsorName} · ₦{item.amountNgn.toLocaleString('en-NG')} ({item.status})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label style={{ flex: '0 1 180px', marginBottom: 0 }}>
+                Enrollment status
+                <select
+                  value={relStatus}
+                  onChange={(event) => {
+                    setRelStatus(event.target.value);
+                    relations.setOffset(0);
+                  }}
+                >
+                  <option value="">All statuses</option>
+                  <option value="PENDING_APPROVAL">PENDING_APPROVAL</option>
+                  <option value="ENROLLED">ENROLLED</option>
+                  <option value="IN_PROGRESS">IN_PROGRESS</option>
+                  <option value="COMPLETED">COMPLETED</option>
+                </select>
+              </label>
+            </div>
+
+            {!relations.data && !relations.error ? (
+              <TableSkeleton rows={5} />
+            ) : !relations.data?.length ? (
+              <div className="pa-empty">No sponsored talent assignments match your filters.</div>
+            ) : (
+              <div className="pa-table-wrap">
+                <table className="pa-table">
+                  <thead>
+                    <tr>
+                      <th>Talent</th>
+                      <th>Sponsorship</th>
+                      <th>Course &amp; cohort</th>
+                      <th>Status</th>
+                      <th>Details</th>
+                      {!readOnly && <th>Actions</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {relations.data.map((row) => (
+                      <tr key={row.enrollmentId}>
+                        <td>
+                          <strong>{row.displayName || row.email}</strong>
+                          <div className="pa-meta">{row.email}</div>
+                        </td>
+                        <td>
+                          <a href={`${adminRoot}/sponsorships/${row.sponsorshipId}`} className={statusPillClass(row.sponsorshipStatus)}>
+                            {row.sponsorName}
+                          </a>
+                        </td>
+                        <td>
+                          <strong>{row.programTitle}</strong>
+                          <div className="pa-meta">{row.cohortTitle}</div>
+                        </td>
+                        <td><span className={statusPillClass(row.status)}>{row.status}</span></td>
+                        <td>
+                          {row.ageBand && <span className="pa-pill">{row.ageBand}</span>}
+                          {row.notes && <div className="pa-meta" style={{ maxWidth: 260 }}>{row.notes}</div>}
+                          {!row.ageBand && !row.notes && <span className="pa-meta">—</span>}
+                        </td>
+                        {!readOnly && (
+                          <td>
+                            <div className="actions">
+                              <button
+                                type="button"
+                                className="pa-btn-secondary pa-btn-sm"
+                                onClick={() => setEditing(row)}
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                className="pa-btn-secondary pa-btn-sm"
+                                disabled={work.busy}
+                                onClick={() => {
+                                  if (!window.confirm('Unlink ' + (row.displayName || row.email) + ' from "' + row.sponsorName + '"? Their course enrollment record will remain intact.')) return;
+                                  void work.run(async () => {
+                                    await call('/sponsorships/' + row.sponsorshipId + '/candidates/' + row.enrollmentId, undefined, 'DELETE');
+                                    if (editing?.enrollmentId === row.enrollmentId) setEditing(null);
+                                    await relations.reload();
+                                  }, 'Talent unlinked from sponsorship.');
+                                }}
+                              >
+                                Unlink
+                              </button>
+                            </div>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <PageNavigation {...relations} />
+          </section>
+        </div>
+      ) : (
+        <div className="pa-stack">
+          {selectedIds.length > 0 && (
+            <section className="pa-card" style={{ borderColor: 'var(--teal)', background: 'rgba(18, 143, 138, 0.05)' }}>
+              <div className="pa-card-head" style={{ paddingBottom: '0.5rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                  <span className="pa-pill pa-pill-teal">{selectedIds.length} talent{selectedIds.length === 1 ? '' : 's'} selected</span>
+                  <button type="button" className="pa-btn-secondary pa-btn-sm" onClick={() => setSelectedIds([])}>
+                    Clear selection
+                  </button>
+                </div>
+              </div>
+              <form
+                method="post"
+                onSubmit={(event) =>
+                  submit(
+                    event,
+                    work,
+                    async (data) => {
+                      if (!targetSponsorshipId) throw new Error('Choose a target sponsorship.');
+                      if (!targetCohortId) throw new Error('Choose a cohort covered by the selected sponsorship.');
+                      const res = await call<BulkMatchResponse>(
+                        '/sponsorships/' + targetSponsorshipId + '/candidates/bulk',
+                        {
+                          cohortId: targetCohortId,
+                          userIds: selectedIds,
+                          ageBand: text(data, 'ageBand') || undefined,
+                          notes: text(data, 'notes') || undefined,
+                        },
+                      );
+                      setSelectedIds([]);
+                      setBulkSummary(
+                        `Bulk match complete: ${res.linkedCount} newly linked, ${res.attachedExistingCount} attached to existing enrollments, ${res.skippedCount} skipped.`,
+                      );
+                      await Promise.all([talents.reload(), relations.reload()]);
+                    },
+                    'Selected talents matched to sponsorship.',
+                  )
+                }
+              >
+                <div className="pa-filter-row">
+                  <label>
+                    Target sponsorship
+                    <select
+                      required
+                      value={targetSponsorshipId}
+                      onChange={(event) => {
+                        setTargetSponsorshipId(event.target.value);
+                        setTargetCohortId('');
+                      }}
+                    >
+                      <option value="">Select a sponsorship</option>
+                      {(sponsorships.data ?? []).map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.sponsorName} · ₦{item.amountNgn.toLocaleString('en-NG')} ({item.status})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Cohort
+                    <select
+                      required
+                      disabled={!targetSponsorshipId || !targetCohorts.length}
+                      value={targetCohortId}
+                      onChange={(event) => setTargetCohortId(event.target.value)}
+                    >
+                      <option value="">
+                        {!targetSponsorshipId
+                          ? 'Select a sponsorship first'
+                          : targetCohorts.length
+                            ? 'Select a cohort'
+                            : 'No cohorts under this sponsorship'}
+                      </option>
+                      {targetCohorts.map((cohort) => (
+                        <option key={cohort.id} value={cohort.id}>{cohort.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Age band (optional)
+                    <input name="ageBand" maxLength={40} placeholder="e.g. 18-24" />
+                  </label>
+                </div>
+                <label>
+                  Notes (optional)
+                  <input name="notes" maxLength={500} placeholder="Batch note for these sponsored seats" />
+                </label>
+                <button disabled={work.busy || !targetSponsorshipId || !targetCohortId}>
+                  Match {selectedIds.length} talent{selectedIds.length === 1 ? '' : 's'} to sponsorship
+                </button>
+              </form>
+            </section>
+          )}
+
+          <section className="pa-card">
+            <div className="pa-filter-row" style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
+              <label style={{ flex: '1 1 240px', marginBottom: 0 }}>
+                Search talents to select
+                <input
+                  type="search"
+                  value={talentQuery}
+                  placeholder="Name, email, or @handle"
+                  onChange={(event) => {
+                    setTalentQuery(event.target.value);
+                    talents.setOffset(0);
+                  }}
+                />
+              </label>
+              <label style={{ flex: '0 1 220px', marginBottom: 0 }}>
+                Current sponsorship status
+                <select
+                  value={talentSponsored}
+                  onChange={(event) => {
+                    setTalentSponsored(event.target.value);
+                    talents.setOffset(0);
+                  }}
+                >
+                  <option value="no">Unsponsored only</option>
+                  <option value="">All talents</option>
+                  <option value="yes">Already sponsored</option>
+                </select>
+              </label>
+            </div>
+
+            {!talents.data && !talents.error ? (
+              <TableSkeleton rows={5} />
+            ) : !talents.data?.length ? (
+              <div className="pa-empty">No talents match your filter.</div>
+            ) : (
+              <div className="pa-table-wrap">
+                <table className="pa-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: '2.5rem' }}>
+                        <input
+                          type="checkbox"
+                          aria-label="Select all visible talents"
+                          checked={allVisibleSelected}
+                          onChange={toggleAllVisible}
+                        />
+                      </th>
+                      <th>Talent</th>
+                      <th>Location</th>
+                      <th>Courses</th>
+                      <th>Existing sponsorships</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {talents.data.map((row) => {
+                      const checkedRow = selectedIds.includes(row.id);
+                      return (
+                        <tr key={row.id} className={checkedRow ? 'selected' : undefined}>
+                          <td>
+                            <input
+                              type="checkbox"
+                              aria-label={'Select ' + (row.displayName || row.email)}
+                              checked={checkedRow}
+                              onChange={() => toggleOne(row.id)}
+                            />
+                          </td>
+                          <td>
+                            <strong>{row.displayName || row.email}</strong>
+                            <div className="pa-meta">{row.email}</div>
+                            {row.handle && <div className="pa-meta">@{row.handle}</div>}
+                          </td>
+                          <td>
+                            {row.lga && row.state ? `${row.lga}, ${row.state}` : row.state || row.lga || <span className="pa-meta">—</span>}
+                          </td>
+                          <td>
+                            <span className={row.courseCount > 0 ? 'pa-pill pa-pill-teal' : 'pa-pill'}>
+                              {row.courseCount} {row.courseCount === 1 ? 'course' : 'courses'}
+                            </span>
+                          </td>
+                          <td>
+                            {row.sponsors.length > 0 ? (
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
+                                {row.sponsors.map((sp) => (
+                                  <span key={sp.sponsorshipId} className={statusPillClass(sp.status)}>{sp.sponsorName}</span>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="pa-meta">Unsponsored</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <PageNavigation {...talents} />
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Operations({
   page,
   call,
@@ -2097,6 +2629,8 @@ export default function Operations({
       return <Programs call={call} readOnly={readOnly} />;
     case 'sponsorships':
       return <Sponsorships call={call} sponsorshipId={sponsorshipId} readOnly={readOnly} superAdmin={superAdmin} />;
+    case 'sponsored-talents':
+      return <SponsoredTalents call={call} readOnly={readOnly} />;
     case 'opportunities':
       return <Opportunities call={call} readOnly={readOnly} />;
     case 'talents':
