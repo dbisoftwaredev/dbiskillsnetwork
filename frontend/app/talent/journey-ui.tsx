@@ -109,7 +109,7 @@ function ProgramCard({ program, forYou, enrolled, details }: { program: Program;
   return (
     <article className="dw-course">
       <div className="dw-course-photo">
-        <img src={`/images/people/${PATHWAYS[pathwayOfProgram(program)].photo}.webp`} alt="" width={1200} height={1500} loading="lazy" decoding="async" />
+        <img src={program.imageUrl || `/images/people/${PATHWAYS[pathwayOfProgram(program)].photo}.webp`} alt="" width={1200} height={1500} loading="lazy" decoding="async" />
         {forYou ? <span className="dw-tag dw-tag-signal">On your roadmap</span> : null}
       </div>
       <div className="dw-course-body">
@@ -277,7 +277,7 @@ export function RoadmapPath({ role, programs, enrolledCohorts, enrolledPrograms,
               </div>
               {program && meta ? (
                 <article className="rm-course">
-                  <div className="rm-thumb"><img src={`/images/people/${PATHWAYS[pathwayOfProgram(program)].photo}.webp`} alt="" width={1200} height={1500} loading="lazy" decoding="async" /></div>
+                  <div className="rm-thumb"><img src={program.imageUrl || `/images/people/${PATHWAYS[pathwayOfProgram(program)].photo}.webp`} alt="" width={1200} height={1500} loading="lazy" decoding="async" /></div>
                   <div className="rm-course-body">
                     <h3>{program.title}</h3>
                     {meta.place ? <p className="dw-meta">{meta.place}</p> : null}
