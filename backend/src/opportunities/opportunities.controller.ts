@@ -1,6 +1,6 @@
 import { BRAND_NAME } from '../brand';
 import { AdminPageQuery } from '../platform-admin/admin-page.dto';
-import { AdminRequest, IsolatedAdminGuard } from '../platform-admin/platform-admin.module';
+import { AdminRequest, IsolatedAdminGuard, ReportingAdminGuard } from '../platform-admin/platform-admin.module';
 import { Body, Controller, Get, Header, Req, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiForbiddenResponse, ApiNotFoundResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/current-user.decorator';
@@ -115,7 +115,7 @@ export class EmployerOpportunitiesController {
 }
 
 @Controller('admin/opportunities')
-@UseGuards(IsolatedAdminGuard)
+@UseGuards(ReportingAdminGuard)
 @ApiTags('DBI Admin')
 @ApiBearerAuth()
 export class AdminOpportunitiesController {
@@ -126,12 +126,14 @@ export class AdminOpportunitiesController {
   list(@Query() page: AdminPageQuery) { return this.opportunities.listPlatformOpportunities(page.offset, page.limit); }
 
   @Post()
+  @UseGuards(IsolatedAdminGuard)
   @Header('Cache-Control', 'private, no-store')
   create(@Req() request: AdminRequest, @Body() input: CreateOpportunityDto) {
     return this.opportunities.createOpportunity({ adminId: request.admin.id }, input);
   }
 
   @Patch(':id/applicants/:applicationId')
+  @UseGuards(IsolatedAdminGuard)
   @Header('Cache-Control', 'private, no-store')
   review(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string,
     @Param('applicationId', ParseUUIDPipe) applicationId: string, @Body() body: UpdateApplicationDto) {
@@ -139,6 +141,7 @@ export class AdminOpportunitiesController {
   }
 
   @Patch(':id/reapplication')
+  @UseGuards(IsolatedAdminGuard)
   @Header('Cache-Control', 'private, no-store')
   configureReapplication(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string,
     @Body() body: UpdateReapplicationDto) {
@@ -146,6 +149,7 @@ export class AdminOpportunitiesController {
   }
 
   @Get(':id/applicants')
+  @UseGuards(IsolatedAdminGuard)
   @Header('Cache-Control', 'private, no-store')
   applicants(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string) {
     return this.opportunities.listApplicants({ adminId: request.admin.id }, id);

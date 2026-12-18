@@ -469,6 +469,7 @@ export const programs = pgTable('programs', {
   title: varchar('title', { length: 160 }).notNull(),
   description: varchar('description', { length: 1000 }).notNull(),
   level: varchar('level', { length: 40 }).default('FOUNDATION').notNull(),
+  imageUrl: varchar('image_url', { length: 500 }),
   isActive: boolean('is_active').default(true).notNull(),
   createdByUserId: uuid('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
   createdByAdminId: uuid('created_by_admin_id').references(() => platformAdmins.id),

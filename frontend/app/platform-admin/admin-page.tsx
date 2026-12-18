@@ -48,7 +48,7 @@ const pageMeta: Record<Exclude<Page, PublicPage>, { title: string; subtitle: str
   verifications: { title: 'Organization Verifications', subtitle: 'Review CAC registrations and unlock verified organization workspaces', group: 'Operations' },
   rpl: { title: 'RPL Verifications', subtitle: 'Validate candidate certificates and promote verified Passport skills', group: 'Operations' },
   categories: { title: 'Training Categories', subtitle: 'Organize Telecoms, Tech, and ICT skill domains across courses and jobs', group: 'Operations' },
-  programs: { title: 'Programs & Cohorts', subtitle: `Create ${BRAND_NAME} courses and schedule regional cohorts`, group: 'Operations' },
+  programs: { title: 'Courses', subtitle: `Manage ${BRAND_NAME} courses, cover photos, and scheduled regional cohorts`, group: 'Operations' },
   sponsorships: { title: 'Direct Sponsorships', subtitle: 'Confirm sponsor payments, manage funded candidates, and track impact', group: 'Operations' },
   opportunities: { title: 'Platform Opportunities', subtitle: 'Post jobs, internships, or sponsored seats and review consenting applicants', group: 'Operations' },
   talents: { title: 'Talents Directory', subtitle: 'View learners, enrolled course counts and codes, and linked sponsors', group: 'Operations' },
@@ -503,18 +503,18 @@ function ConsoleNav({
   counts?: OverviewCounts;
   onNavigate?: () => void;
 }) {
-  const allOpsItems: Array<{ id: Exclude<Page, PublicPage>; href: string; label: string; icon: ReactNode; badge?: number }> = [
+  const allOpsItems: Array<{ id: Exclude<Page, PublicPage>; href: string; label: string; icon: ReactNode; badge?: number | string }> = [
     { id: 'home', href: root, label: 'Overview', icon: <DashboardIcon /> },
     { id: 'verifications', href: root + '/verifications', label: 'Organization verifications', icon: <BuildingIcon />, badge: counts?.organizationVerifications },
     { id: 'rpl', href: root + '/rpl', label: 'RPL verifications', icon: <AwardIcon />, badge: counts?.rplVerifications },
     { id: 'categories', href: root + '/categories', label: 'Categories', icon: <TagsIcon /> },
-    { id: 'programs', href: root + '/programs', label: 'Programs & cohorts', icon: <BookIcon /> },
+    { id: 'programs', href: root + '/courses', label: 'Courses', icon: <BookIcon /> },
     { id: 'sponsorships', href: root + '/sponsorships', label: 'Sponsorships', icon: <HeartIcon />, badge: counts?.pledgedSponsorships },
-    { id: 'opportunities', href: root + '/opportunities', label: 'Opportunities', icon: <BriefcaseIcon /> },
+    { id: 'opportunities', href: root + '/opportunities', label: 'Opportunities', icon: <BriefcaseIcon />, badge: 'Soon' },
     { id: 'talents', href: root + '/talents', label: 'Talents', icon: <TalentsIcon /> },
   ];
   const opsItems = sponsorReporter
-    ? allOpsItems.filter((item) => item.id === 'home' || item.id === 'sponsorships' || item.id === 'talents')
+    ? allOpsItems.filter((item) => ['home', 'programs', 'sponsorships', 'opportunities', 'talents'].includes(item.id))
     : allOpsItems;
 
   const govItems: Array<{ id: Exclude<Page, PublicPage>; href: string; label: string; icon: ReactNode }> = [
@@ -538,7 +538,9 @@ function ConsoleNav({
               {item.icon}
               <span>{item.label}</span>
             </span>
-            {typeof item.badge === 'number' && item.badge > 0 && <span className="pa-nav-badge">{item.badge}</span>}
+            {(typeof item.badge === 'string' || (typeof item.badge === 'number' && item.badge > 0)) && (
+              <span className="pa-nav-badge">{item.badge}</span>
+            )}
           </a>
         ))}
       </nav>
@@ -742,10 +744,10 @@ function Console({ page, sponsorshipId, userId }: { page: Exclude<Page, PublicPa
               <h1>Access restricted</h1>
               <p className="pa-meta">This page requires the super admin role.</p>
             </section>
-          ) : profile.role === 'SPONSOR_REPORTER' && page !== 'sponsorships' && page !== 'talents' ? (
+          ) : profile.role === 'SPONSOR_REPORTER' && !['programs', 'sponsorships', 'opportunities', 'talents'].includes(page) ? (
             <section className="pa-card">
               <h1>Access restricted</h1>
-              <p className="pa-meta">Sponsor reporter accounts can only access Overview, Sponsorships, and Talents.</p>
+              <p className="pa-meta">Sponsor reporter accounts can only access Overview, Courses, Sponsorships, Opportunities, and Talents.</p>
             </section>
           ) : page === 'admins' ? (
             <AdminAccounts call={call} operatorId={profile.id} />

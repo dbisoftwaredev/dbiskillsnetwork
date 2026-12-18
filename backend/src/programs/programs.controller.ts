@@ -1,11 +1,11 @@
 import { BRAND_NAME } from '../brand';
 import { Workbook } from 'exceljs';
-import { BadRequestException, Body, Controller, Get, Header, Req, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query, StreamableFile, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Header, Req, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query, StreamableFile, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiForbiddenResponse, ApiNotFoundResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { AdminRequest, IsolatedAdminGuard } from '../platform-admin/platform-admin.module';
-import { CreateProgramDto, DecideEnrollmentDto, EnrollmentQueueQuery, EnrollCourseDto, InitialCohortDto, UpdateCohortDto } from './programs.dto';
+import { AdminRequest, IsolatedAdminGuard, ReportingAdminGuard } from '../platform-admin/platform-admin.module';
+import { CreateProgramDto, DecideEnrollmentDto, EnrollmentQueueQuery, EnrollCourseDto, InitialCohortDto, UpdateCohortDto, UpdateProgramDto } from './programs.dto';
 import { ProgramsService } from './programs.service';
 
 @Controller('programs')
@@ -32,7 +32,7 @@ export class ProgramsController {
 }
 
 @Controller('admin/programs')
-@UseGuards(IsolatedAdminGuard)
+@UseGuards(ReportingAdminGuard)
 @ApiTags('DBI Admin')
 @ApiBearerAuth()
 @ApiForbiddenResponse({ description: 'DBI admin role with MFA enabled is required' })
@@ -44,6 +44,7 @@ export class AdminProgramsController {
   async list() { return (await this.programs.listPrograms({}, true)).programs; }
 
   @Get('enrollment-requests')
+  @UseGuards(IsolatedAdminGuard)
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'List course enrollment requests and participants for DBI review' })
   requests(@Query() page: EnrollmentQueueQuery) {
@@ -51,6 +52,7 @@ export class AdminProgramsController {
   }
 
   @Patch('enrollment-requests/:id')
+  @UseGuards(IsolatedAdminGuard)
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Review, approve, waitlist or reject a course enrollment request' })
   decide(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: DecideEnrollmentDto) {
@@ -58,6 +60,7 @@ export class AdminProgramsController {
   }
 
   @Get('enrollment-requests/export/:cohortId')
+  @UseGuards(IsolatedAdminGuard)
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Download a cohort applicant or participant list' })
   @ApiQuery({ name: 'format', required: false, enum: ['csv', 'xlsx'] })
@@ -82,9 +85,18 @@ export class AdminProgramsController {
   }
 
   @Patch('cohorts/:cohortId')
+  @UseGuards(IsolatedAdminGuard)
   @Header('Cache-Control', 'private, no-store')
   updateCohort(@Req() request: AdminRequest, @Param('cohortId', ParseUUIDPipe) id: string, @Body() body: UpdateCohortDto) {
     return this.programs.updateCohort(request.admin.id, id, body);
+  }
+
+  @Delete('cohorts/:cohortId')
+  @UseGuards(IsolatedAdminGuard)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Remove an unused cohort (DBI Admin)' })
+  deleteCohort(@Req() request: AdminRequest, @Param('cohortId', ParseUUIDPipe) id: string) {
+    return this.programs.deleteCohort(request.admin.id, id);
   }
 
   @Get('cohorts/:cohortId/seats')
@@ -94,12 +106,30 @@ export class AdminProgramsController {
   }
 
   @Post(':id/cohorts')
+  @UseGuards(IsolatedAdminGuard)
   @Header('Cache-Control', 'private, no-store')
   schedule(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: InitialCohortDto) {
     return this.programs.createCohort(request.admin.id, id, body);
   }
 
+  @Patch(':id')
+  @UseGuards(IsolatedAdminGuard)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Update course details, cover photo, categories, or active status (DBI Admin)' })
+  update(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: UpdateProgramDto) {
+    return this.programs.updateProgram(request.admin.id, id, body);
+  }
+
+  @Delete(':id')
+  @UseGuards(IsolatedAdminGuard)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Remove an unused course or archive it if referenced (DBI Admin)' })
+  remove(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.programs.deleteProgram(request.admin.id, id);
+  }
+
   @Post()
+  @UseGuards(IsolatedAdminGuard)
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Create a course/program across multiple categories with optional initial cohort (DBI Admin)' })
   create(@Req() request: AdminRequest, @Body() body: CreateProgramDto) {
