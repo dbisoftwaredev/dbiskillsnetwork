@@ -9,7 +9,7 @@ import { Body, CanActivate, Controller, Delete, ExecutionContext, ForbiddenExcep
 import { JwtModule } from '@nestjs/jwt';
 import { ApiBearerAuth, ApiOkResponse, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { IsBoolean, IsIn, IsString, Matches, MaxLength, MinLength, ValidateIf } from 'class-validator';
+import { IsBoolean, IsIn, IsOptional, IsString, Matches, MaxLength, MinLength, ValidateIf } from 'class-validator';
 import { and, count, desc, eq, exists, ilike, inArray, isNotNull, notExists, or, sql } from 'drizzle-orm';
 import { AuthModule } from '../auth/auth.module';
 import { ForgotPasswordDto, ResetPasswordDto } from '../auth/auth.dto';
@@ -349,6 +349,19 @@ class AdminAccountsController {
   }
 }
 
+export class AdminTalentsQuery extends AdminPageQuery {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  q?: string;
+
+  @ApiPropertyOptional({ enum: ['yes', 'no'] })
+  @IsOptional()
+  @IsIn(['yes', 'no'])
+  sponsored?: 'yes' | 'no';
+}
+
 @Controller('admin')
 @ApiTags('DBI Admin')
 @ApiBearerAuth()
@@ -379,14 +392,11 @@ class OperationalOverviewController {
 
   @Get('talents')
   @Header('Cache-Control', 'private, no-store')
-  async talents(
-    @Query() page: AdminPageQuery,
-    @Query('q') q?: string,
-    @Query('sponsored') sponsored?: string,
-  ) {
+  async talents(@Query() page: AdminTalentsQuery) {
     const db = this.database.db;
-    const cleanQuery = q?.trim();
-    const pattern = cleanQuery && cleanQuery.length >= 2 ? `%${cleanQuery.replace(/^@/, '')}%` : null;
+    const cleanQuery = page.q?.trim();
+    const sponsored = page.sponsored;
+    const pattern = cleanQuery && cleanQuery.length >= 1 ? `%${cleanQuery.replace(/^@/, '')}%` : null;
 
     const hasSponsorshipExpr = exists(
       db
