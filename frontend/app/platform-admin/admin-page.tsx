@@ -189,10 +189,11 @@ function AuthForm({ page }: { page: PublicPage }) {
         await request('/auth/mfa/challenge', { body: { challengeToken: challenge, code: data.get('code') } });
         location.replace(root);
       } else {
-        const result = await request<{ challengeToken: string }>('/auth/signin', {
+        const result = await request<{ challengeToken: string } | { accessToken: string }>('/auth/signin', {
           body: { email: data.get('email'), password: data.get('password') },
         });
-        setChallenge(result.challengeToken);
+        if ('challengeToken' in result) setChallenge(result.challengeToken);
+        else location.replace(root);
       }
     });
   }

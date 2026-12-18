@@ -122,8 +122,11 @@ class AdminAuthController {
   @HttpCode(200)
   @Throttle(limited)
   @Header('Cache-Control', 'private, no-store')
-  signIn(@Body() input: PlatformAdminSignInDto) {
-    return this.service.signIn(input.email, input.password);
+  async signIn(@Body() input: PlatformAdminSignInDto, @Res({ passthrough: true }) res: CookieResponse) {
+    const result = await this.service.signIn(input.email, input.password);
+    if ('challengeToken' in result) return result;
+    setCookie(res, result.cookie, refreshSeconds);
+    return { accessToken: result.accessToken };
   }
 
   @Post('mfa/challenge')
