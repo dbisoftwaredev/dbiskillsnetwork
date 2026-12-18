@@ -20,7 +20,7 @@ Jed (Backend & `/platform-admin`)
 `PLAN-0013`, `PLAN-0016`
 
 # Affected repos
-`backend/` (`src/platform-admin/`), `platform-admin/` (`app/admin-page.tsx`), `tests/`
+`backend/` (`src/platform-admin/`), `frontend/app/platform-admin/` (`admin-page.tsx`, `portal-users.tsx`), `tests/`
 
 # Approval
 status: DRAFT approved_by: "" approved_at: ""
@@ -82,17 +82,17 @@ Allow an authenticated `SUPER_ADMIN` in the `/platform-admin` console to directl
   - Standard client-side `fetch()` (`application/json`) to `/api/v1/admin/users/:id/password` and `/api/v1/admin/admins/:id/password` (no Next.js Server Actions).
   - Clear form inputs on success and display accessible status feedback (`role="status"`) confirming the password update and session revocation.
 - **Pages**
-  - [x] `platform-admin/app/users/page.tsx` (`UserResets` in `platform-admin/app/admin-page.tsx`) — Find public user by email and set a new password directly or send reset link.
-  - [x] `platform-admin/app/admins/page.tsx` (`AdminAccounts` in `platform-admin/app/admin-page.tsx`) — Set a new password directly for another Platform Admin (`account.id !== operatorId`).
+  - [x] `frontend/app/platform-admin/users/[id]/page.tsx` (`UserDetail` in `frontend/app/platform-admin/portal-users.tsx`) — Set a new password directly or send reset link.
+  - [x] `frontend/app/platform-admin/admins/page.tsx` (`AdminAccounts` in `frontend/app/platform-admin/admin-page.tsx`) — Set a new password directly for another Platform Admin (`account.id !== operatorId`).
 - **Implement in Phases**
-  - **Phase 1**: Add reusable password-entry form component in `platform-admin/app/admin-page.tsx` conforming to the existing DBI 5-color palette and accessibility patterns.
-  - **Phase 2**: Wire `UserResets` and `AdminAccounts` to `POST /api/v1/admin/users/:id/password` and `POST /api/v1/admin/admins/:id/password` via `call(...)`.
+  - **Phase 1**: Add reusable `DirectPasswordForm` component in `frontend/app/platform-admin/portal-users.tsx` conforming to the existing DBI 5-color palette and accessibility patterns.
+  - **Phase 2**: Wire `UserDetail` and `AdminAccounts` to `POST /api/v1/admin/users/:id/password` and `POST /api/v1/admin/admins/:id/password` via `call(...)`.
   - **Phase 3**: Add Playwright E2E coverage in `tests/browser/` verifying `SUPER_ADMIN` setting a user's password and another admin's password, mismatch/short-password validation, and sign-in with the newly set password; run `npm.cmd run typecheck`, `npm.cmd test`, and `npm.cmd run build`.
 
 ---
 
 # Implementation progress — 2026-12-18
 - Implemented `SetAdminManagedPasswordDto`, `POST /api/v1/admin/users/:id/password`, and `POST /api/v1/admin/admins/:id/password` in `backend/src/platform-admin/platform-admin.module.ts` and `backend/src/platform-admin/platform-admin.service.ts`.
-- Added `DirectPasswordForm` to `UserResets` (`/platform-admin/users`) and `AdminAccounts` (`/platform-admin/admins`, for `account.id !== operatorId`) in `platform-admin/app/admin-page.tsx`.
+- Added `DirectPasswordForm` to `UserDetail` (`/platform-admin/users/[id]`) in `frontend/app/platform-admin/portal-users.tsx` and `AdminAccounts` (`/platform-admin/admins`, for `account.id !== operatorId`) in `frontend/app/platform-admin/admin-page.tsx`.
 - Added unit tests in `backend/test/platform-admin-governance.test.ts` and Playwright E2E tests in `tests/browser/platform-admin.spec.ts`.
-- Verified in `c:\laragon\www\dbiskillsnetwork` (`production` working tree): `npm.cmd run typecheck -w backend`, `npm.cmd run typecheck -w platform-admin`, `npm.cmd test -w backend` (`34/34` passing), `npm.cmd run build -w backend`, `npm.cmd run build -w platform-admin` (`15/15` routes), and `npx.cmd playwright test tests/browser/platform-admin.spec.ts` (`16/16` passing across desktop and mobile).
+- Verified in `.worktrees/plan-0022-direct-password-reset` (`feat/plan-0022-direct-password-reset`): `npm.cmd run typecheck`, `npm.cmd test` (`56/56` backend + `40/40` frontend passing), `npm.cmd run build` (`43/43` Next.js routes), and `npx.cmd playwright test tests/browser/platform-admin.spec.ts` (`26/26` passing across desktop and mobile).

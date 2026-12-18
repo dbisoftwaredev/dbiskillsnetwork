@@ -384,6 +384,7 @@ test('super admin sets a user password and another admin password directly', asy
     const endpoint = url.pathname.split('/admin/')[1];
     if (endpoint === 'auth/refresh') return route.fulfill({ json: { accessToken } });
     if (endpoint === 'auth/me') return route.fulfill({ json: operator });
+    if (endpoint === 'overview') return route.fulfill({ json: {} });
     if (endpoint === 'admins') return route.fulfill({ json: [operator, managedAdmin] });
     if (endpoint === 'users/public-user') return route.fulfill({ json: user });
     calls.push({ endpoint, body: route.request().postDataJSON() });
