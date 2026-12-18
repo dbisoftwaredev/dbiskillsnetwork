@@ -235,3 +235,74 @@ export class RplQueueQuery extends AdminPageQuery {
   @IsIn(['PENDING', 'APPROVED', 'EVIDENCE_REQUIRED'])
   status?: 'PENDING' | 'APPROVED' | 'EVIDENCE_REQUIRED';
 }
+
+export class AdminCertificatesQuery extends AdminPageQuery {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  q?: string;
+}
+
+export class IssueCertificateDto {
+  @ApiProperty({ example: 'DIGITAL ENTREPRENEURSHIP & FINANCIAL TECHNOLOGY', maxLength: 160 })
+  @IsString()
+  @MinLength(3)
+  @MaxLength(160)
+  title!: string;
+
+  @ApiPropertyOptional({ example: 'Certificate of Attendance', maxLength: 80 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  certificateTitle?: string;
+
+  @ApiProperty({ example: 'Oboghoro, Delta State', maxLength: 200 })
+  @IsString()
+  @MinLength(2)
+  @MaxLength(200)
+  locationLabel!: string;
+
+  @ApiProperty({ example: '4 – 8 January 2027', maxLength: 120 })
+  @IsString()
+  @MinLength(2)
+  @MaxLength(120)
+  dateRangeLabel!: string;
+
+  @ApiProperty({ example: '2027-01-08', maxLength: 20 })
+  @IsString()
+  @MinLength(4)
+  @MaxLength(20)
+  issueDate!: string;
+
+  @ApiPropertyOptional({ example: 'Digital Bridge Institute', maxLength: 120 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  issuer?: string;
+
+  @ApiPropertyOptional({ maxLength: 40 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  qualificationCode?: string;
+
+  @ApiPropertyOptional({ description: 'Issue to all ENROLLED/IN_PROGRESS/COMPLETED trainees in this cohort' })
+  @IsOptional()
+  @IsUUID()
+  cohortId?: string;
+
+  @ApiPropertyOptional({ type: [String], description: 'Issue to specific talent user IDs' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsUUID('4', { each: true })
+  userIds?: string[];
+
+  @ApiPropertyOptional({ type: [String], description: 'Optional taxonomy skill UUIDs verified by this certificate' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsUUID('4', { each: true })
+  mappedSkillIds?: string[];
+}

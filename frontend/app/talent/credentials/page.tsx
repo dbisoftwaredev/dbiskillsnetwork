@@ -34,7 +34,13 @@ async function Credentials({ token }: { token: string }) {
       {taxonomy.ok ? null : <Alert tone="info">The skills list couldn’t load, so adding is unavailable for now. {taxonomy.message}</Alert>}
       {privateEntries.ok ? null : <Alert tone="info">We couldn’t load your private profile. {privateEntries.message}</Alert>}
       <PrivateEntries entries={privateEntries.ok ? asEntryList(privateEntries.data) : []} />
-      <CredentialsManager claims={claimsFromPassport(passport.data)} taxonomy={taxonomy.ok ? taxonomy.data.skills : []} skillIds={passport.data.skills.map((s) => s.skillId)} />
+      <CredentialsManager
+        claims={claimsFromPassport(passport.data)}
+        taxonomy={taxonomy.ok ? taxonomy.data.skills : []}
+        skillIds={passport.data.skills.map((s) => s.skillId)}
+        recipientName={passport.data.displayName ?? undefined}
+        handle={passport.data.handle}
+      />
     </>
   );
 }

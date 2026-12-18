@@ -28,12 +28,14 @@ import {
 } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { AdminRequest, IsolatedAdminGuard } from '../platform-admin/platform-admin.module';
+import { AdminRequest, IsolatedAdminGuard, ReportingAdminGuard } from '../platform-admin/platform-admin.module';
 import { StorageService } from '../storage/storage.service';
 import { OptionalJwtAuthGuard } from './optional-jwt-auth.guard';
 import {
   AddPassportSkillDto,
+  AdminCertificatesQuery,
   DecideRplDto,
+  IssueCertificateDto,
   SubmitCredentialDto,
   PrivateProfileEntryDto,
   RplQueueQuery,
@@ -220,5 +222,37 @@ export class AdminRplController {
     @Body() body: DecideRplDto,
   ) {
     return this.passport.decideRplVerification(credentialId, request.admin.id, body);
+  }
+}
+
+@Controller('admin/certificates')
+@UseGuards(ReportingAdminGuard)
+@ApiTags('DBI Admin')
+@ApiBearerAuth()
+@ApiForbiddenResponse({ description: 'DBI admin role with MFA enabled is required' })
+export class AdminCertificatesController {
+  constructor(private readonly passport: PassportService) {}
+
+  @Get()
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'List issued/approved certificates (DBI Admin / Sponsor Reporter)' })
+  list(@Query() query: AdminCertificatesQuery) {
+    return this.passport.listAdminCertificates(query.q, query.offset, query.limit);
+  }
+
+  @Post('issue')
+  @UseGuards(IsolatedAdminGuard)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Auto-issue verified DBI course certificates to selected users or a cohort (DBI Admin)' })
+  issue(@Req() request: AdminRequest, @Body() body: IssueCertificateDto) {
+    return this.passport.issueCertificates(request.admin.id, body);
+  }
+
+  @Delete(':id')
+  @UseGuards(IsolatedAdminGuard)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Revoke an issued certificate (DBI Admin)' })
+  revoke(@Req() request: AdminRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.passport.revokeIssuedCertificate(request.admin.id, id);
   }
 }

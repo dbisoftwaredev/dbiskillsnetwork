@@ -47,6 +47,7 @@ const pageMeta: Record<Exclude<Page, PublicPage>, { title: string; subtitle: str
   home: { title: 'Dashboard Overview', subtitle: `Real-time operational metrics across DBI & ${BRAND_NAME}`, group: 'Operations' },
   verifications: { title: 'Organization Verifications', subtitle: 'Review CAC registrations and unlock verified organization workspaces', group: 'Operations' },
   rpl: { title: 'RPL Verifications', subtitle: 'Validate candidate certificates and promote verified Passport skills', group: 'Operations' },
+  certificates: { title: 'Certificates', subtitle: 'Issue and view official Digital Bridge Institute course certificates', group: 'Operations' },
   categories: { title: 'Training Categories', subtitle: 'Organize Telecoms, Tech, and ICT skill domains across courses and jobs', group: 'Operations' },
   programs: { title: 'Courses', subtitle: `Manage ${BRAND_NAME} courses, cover photos, and scheduled regional cohorts`, group: 'Operations' },
   sponsorships: { title: 'Direct Sponsorships', subtitle: 'Confirm sponsor payments, manage funded candidates, and track impact', group: 'Operations' },
@@ -518,6 +519,7 @@ function ConsoleNav({
     { id: 'home', href: root, label: 'Overview', icon: <DashboardIcon /> },
     { id: 'verifications', href: root + '/verifications', label: 'Organization verifications', icon: <BuildingIcon />, badge: counts?.organizationVerifications },
     { id: 'rpl', href: root + '/rpl', label: 'RPL verifications', icon: <AwardIcon />, badge: counts?.rplVerifications },
+    { id: 'certificates', href: root + '/certificates', label: 'Certificates', icon: <AwardIcon /> },
     { id: 'categories', href: root + '/categories', label: 'Categories', icon: <TagsIcon /> },
     { id: 'programs', href: root + '/courses', label: 'Courses', icon: <BookIcon /> },
     { id: 'sponsorships', href: root + '/sponsorships', label: 'Sponsorships', icon: <HeartIcon />, badge: counts?.pledgedSponsorships },
@@ -526,7 +528,7 @@ function ConsoleNav({
     { id: 'talents', href: root + '/talents', label: 'Talents', icon: <TalentsIcon /> },
   ];
   const opsItems = sponsorReporter
-    ? allOpsItems.filter((item) => ['home', 'programs', 'sponsorships', 'sponsored-talents', 'opportunities', 'talents'].includes(item.id))
+    ? allOpsItems.filter((item) => ['home', 'programs', 'sponsorships', 'sponsored-talents', 'certificates', 'opportunities', 'talents'].includes(item.id))
     : allOpsItems;
 
   const govItems: Array<{ id: Exclude<Page, PublicPage>; href: string; label: string; icon: ReactNode }> = [
@@ -756,10 +758,10 @@ function Console({ page, sponsorshipId, courseId, userId }: { page: Exclude<Page
               <h1>Access restricted</h1>
               <p className="pa-meta">This page requires the super admin role.</p>
             </section>
-          ) : profile.role === 'SPONSOR_REPORTER' && !['programs', 'sponsorships', 'sponsored-talents', 'opportunities', 'talents'].includes(page) ? (
+          ) : profile.role === 'SPONSOR_REPORTER' && !['programs', 'sponsorships', 'sponsored-talents', 'certificates', 'opportunities', 'talents'].includes(page) ? (
             <section className="pa-card">
               <h1>Access restricted</h1>
-              <p className="pa-meta">Sponsor reporter accounts can only access Overview, Courses, Sponsorships, Sponsored Talents, Opportunities, and Talents.</p>
+              <p className="pa-meta">Sponsor reporter accounts can only access Overview, Courses, Sponsorships, Sponsored Talents, Certificates, Opportunities, and Talents.</p>
             </section>
           ) : page === 'admins' ? (
             <AdminAccounts call={call} operatorId={profile.id} />

@@ -400,6 +400,10 @@ export const credentialWalletItems = pgTable('credential_wallet_items', {
   id: uuid('id').defaultRandom().primaryKey(),
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   title: varchar('title', { length: 160 }).notNull(),
+  certificateNumber: varchar('certificate_number', { length: 64 }),
+  certificateTitle: varchar('certificate_title', { length: 80 }),
+  locationLabel: varchar('location_label', { length: 200 }),
+  dateRangeLabel: varchar('date_range_label', { length: 120 }),
   qualificationCode: varchar('qualification_code', { length: 40 }),
   issuer: varchar('issuer', { length: 120 }).notNull(),
   documentName: varchar('document_name', { length: 200 }).notNull(),
@@ -421,6 +425,7 @@ export const credentialWalletItems = pgTable('credential_wallet_items', {
 }, (table) => [
   index('credential_wallet_items_user_idx').on(table.userId, table.createdAt),
   index('credential_wallet_items_rpl_status_idx').on(table.rplStatus, table.createdAt),
+  uniqueIndex('credential_wallet_items_cert_num_unique').on(table.certificateNumber),
 ]);
 
 export const passportSkills = pgTable('passport_skills', {

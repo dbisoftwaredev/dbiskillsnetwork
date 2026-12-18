@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Hero3d } from '../../components/home/hero3d';
 import { ProfileCard } from '../../components/profile';
+import { DbiCertificateModal, type DbiCertificateData } from '../../components/dbi-certificate';
 import { Alert, Icon } from '../../components/ui';
 import { request } from '../../lib/client';
 import {
@@ -559,7 +560,19 @@ function AddCertificate({ taxonomy, onDone, onCancel }: { taxonomy: TaxonomySkil
   );
 }
 
-export function CredentialsManager({ claims, taxonomy, skillIds }: { claims: Claim[]; taxonomy: TaxonomySkill[]; skillIds: string[] }) {
+export function CredentialsManager({
+  claims,
+  taxonomy,
+  skillIds,
+  recipientName,
+  handle,
+}: {
+  claims: Claim[];
+  taxonomy: TaxonomySkill[];
+  skillIds: string[];
+  recipientName?: string;
+  handle?: string;
+}) {
   const [refreshing, refresh] = useRefresh();
   const [type, setType] = useState<ClaimType>('SKILL');
   const [added, setAdded] = useState<{ title: string; type: ClaimType } | null>(null);
@@ -567,6 +580,7 @@ export function CredentialsManager({ claims, taxonomy, skillIds }: { claims: Cla
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const [viewingCert, setViewingCert] = useState<DbiCertificateData | null>(null);
   const counts = claimCounts(claims);
   const shown = claims.filter((c) => filter === 'ALL' || c.status === filter);
 
@@ -654,9 +668,30 @@ export function CredentialsManager({ claims, taxonomy, skillIds }: { claims: Cla
                   <div className="cr-act">
                     {c.status === 'VERIFIED' && c.type === 'SKILL' ? <span className="dw-meta"><Icon name="eye" size={14} /> On your profile</span> : null}
                     {c.status === 'VERIFIED' && c.source === 'credential' ? (
-                      <button type="button" className="ui-link-button" onClick={() => setCredentialVisibility(c, !c.publicVisible)}>
-                        {c.publicVisible ? 'Hide from profile' : 'Show on profile'}
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className="ui-link-button"
+                          onClick={() =>
+                            setViewingCert({
+                              certificateNumber: c.certificateNumber,
+                              certificateTitle: c.certificateTitle,
+                              recipientName: recipientName || 'Digital Stem League Trainee',
+                              courseTitle: c.title,
+                              locationLabel: c.locationLabel,
+                              dateRangeLabel: c.dateRangeLabel,
+                              issueDate: c.issueDate,
+                              issuer: c.issuer,
+                              handle,
+                            })
+                          }
+                        >
+                          View certificate
+                        </button>
+                        <button type="button" className="ui-link-button" onClick={() => setCredentialVisibility(c, !c.publicVisible)}>
+                          {c.publicVisible ? 'Hide from profile' : 'Show on profile'}
+                        </button>
+                      </>
                     ) : null}
                     {c.status !== 'VERIFIED' ? (
                       <button type="button" className="ui-link-button" onClick={() => remove(c)} disabled={removing === c.id} aria-label={`Remove ${c.title}`}>{removing === c.id ? 'Removing…' : 'Remove'}</button>
@@ -668,6 +703,7 @@ export function CredentialsManager({ claims, taxonomy, skillIds }: { claims: Cla
           </>
         )}
       </section>
+      {viewingCert && <DbiCertificateModal certificate={viewingCert} onClose={() => setViewingCert(null)} />}
 
       <details className="cr-how">
         <summary>How verification works</summary>

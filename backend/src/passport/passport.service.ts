@@ -1,5 +1,5 @@
 import { StorageService } from '../storage/storage.service';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -7,7 +7,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
 import { AuditService } from '../audit/audit.service';
 import { DatabaseService } from '../database';
 import {
@@ -16,6 +16,7 @@ import {
   organizationMembers,
   organizations,
   passportSkills,
+  programEnrollments,
   skills,
   talentProfiles,
   talentProfileEntries,
@@ -27,6 +28,7 @@ import {
 import {
   AddPassportSkillDto,
   DecideRplDto,
+  IssueCertificateDto,
   PrivateProfileEntryDto,
   SubmitCredentialDto,
   UpdateCredentialEvidenceDto,
@@ -351,6 +353,10 @@ export class PassportService {
     const skillViews = await this.fetchSkillViews(tp.userId);
     const published = await this.database.db.select({
       id: credentialWalletItems.id, title: credentialWalletItems.title, issuer: credentialWalletItems.issuer,
+      certificateNumber: credentialWalletItems.certificateNumber,
+      certificateTitle: credentialWalletItems.certificateTitle,
+      locationLabel: credentialWalletItems.locationLabel,
+      dateRangeLabel: credentialWalletItems.dateRangeLabel,
       issueDate: credentialWalletItems.issueDate, expiryDate: credentialWalletItems.expiryDate,
       verifiedAt: credentialWalletItems.decidedAt, mappedSkillIds: credentialWalletItems.mappedSkillIds,
     }).from(credentialWalletItems).where(and(eq(credentialWalletItems.userId, tp.userId),
@@ -631,5 +637,211 @@ export class PassportService {
         promotedSkillIds: input.decision === 'APPROVE' ? selectedSkillIds : [],
       };
     });
+  }
+
+  async listAdminCertificates(q?: string, offset = 0, limit = 25) {
+    const conditions = [
+      eq(credentialWalletItems.rplStatus, 'APPROVED'),
+      or(isNotNull(credentialWalletItems.certificateNumber), isNotNull(credentialWalletItems.decidedByAdminId))!,
+    ];
+    if (q?.trim()) {
+      const pattern = `%${q.trim().toLowerCase()}%`;
+      conditions.push(
+        or(
+          sql`lower(${credentialWalletItems.title}) like ${pattern}`,
+          sql`lower(coalesce(${credentialWalletItems.certificateNumber}, '')) like ${pattern}`,
+          sql`lower(${users.email}) like ${pattern}`,
+          sql`lower(coalesce(${userProfiles.displayName}, '')) like ${pattern}`,
+        )!,
+      );
+    }
+
+    return this.database.db
+      .select({
+        id: credentialWalletItems.id,
+        userId: credentialWalletItems.userId,
+        displayName: userProfiles.displayName,
+        email: users.email,
+        handle: talentProfiles.handle,
+        title: credentialWalletItems.title,
+        certificateNumber: credentialWalletItems.certificateNumber,
+        certificateTitle: credentialWalletItems.certificateTitle,
+        issuer: credentialWalletItems.issuer,
+        locationLabel: credentialWalletItems.locationLabel,
+        dateRangeLabel: credentialWalletItems.dateRangeLabel,
+        issueDate: credentialWalletItems.issueDate,
+        rplStatus: credentialWalletItems.rplStatus,
+        publicVisible: credentialWalletItems.publicVisible,
+        createdAt: credentialWalletItems.createdAt,
+      })
+      .from(credentialWalletItems)
+      .innerJoin(users, eq(credentialWalletItems.userId, users.id))
+      .leftJoin(userProfiles, eq(users.id, userProfiles.userId))
+      .leftJoin(talentProfiles, eq(users.id, talentProfiles.userId))
+      .where(and(...conditions))
+      .orderBy(desc(credentialWalletItems.createdAt))
+      .offset(offset)
+      .limit(limit);
+  }
+
+  async issueCertificates(adminId: string, input: IssueCertificateDto) {
+    const title = input.title.trim();
+    const locationLabel = input.locationLabel.trim();
+    const dateRangeLabel = input.dateRangeLabel.trim();
+    const issueDate = input.issueDate.trim();
+    const issuer = input.issuer?.trim() || 'Digital Bridge Institute';
+    const certificateTitle = input.certificateTitle?.trim() || 'Certificate of Attendance';
+    const mappedSkillIds = Array.from(new Set(input.mappedSkillIds ?? []));
+
+    if (mappedSkillIds.length > 0) {
+      const validSkills = await this.database.db
+        .select({ id: skills.id })
+        .from(skills)
+        .where(inArray(skills.id, mappedSkillIds));
+      if (validSkills.length !== mappedSkillIds.length) {
+        throw new BadRequestException('One or more mappedSkillIds do not exist');
+      }
+    }
+
+    const userIdSet = new Set(input.userIds ?? []);
+    if (input.cohortId) {
+      const enrolledRows = await this.database.db
+        .select({ userId: programEnrollments.userId })
+        .from(programEnrollments)
+        .where(
+          and(
+            eq(programEnrollments.cohortId, input.cohortId),
+            inArray(programEnrollments.status, ['ENROLLED', 'IN_PROGRESS', 'COMPLETED']),
+          ),
+        );
+      for (const row of enrolledRows) {
+        userIdSet.add(row.userId);
+      }
+    }
+
+    const targetUserIds = Array.from(userIdSet);
+    if (targetUserIds.length === 0) {
+      throw new BadRequestException('No eligible enrolled trainees or selected users found to issue certificates to');
+    }
+
+    const existingRows = await this.database.db
+      .select({ userId: credentialWalletItems.userId })
+      .from(credentialWalletItems)
+      .where(
+        and(
+          inArray(credentialWalletItems.userId, targetUserIds),
+          sql`lower(${credentialWalletItems.title}) = ${title.toLowerCase()}`,
+          eq(credentialWalletItems.issueDate, issueDate),
+          eq(credentialWalletItems.rplStatus, 'APPROVED'),
+        ),
+      );
+    const alreadyIssuedSet = new Set(existingRows.map((row) => row.userId));
+
+    const year = /^\d{4}/.test(issueDate) ? issueDate.slice(0, 4) : String(new Date().getUTCFullYear());
+    let issuedCount = 0;
+    let skippedCount = 0;
+    const certificates: Array<{ id: string; userId: string; certificateNumber: string }> = [];
+
+    await this.database.db.transaction(async (tx) => {
+      const now = new Date();
+      for (const userId of targetUserIds) {
+        if (alreadyIssuedSet.has(userId)) {
+          skippedCount += 1;
+          continue;
+        }
+        const certificateNumber = `DBI-CERT-${year}-${randomBytes(3).toString('hex').toUpperCase()}`;
+        const [created] = await tx
+          .insert(credentialWalletItems)
+          .values({
+            userId,
+            title,
+            certificateNumber,
+            certificateTitle,
+            locationLabel,
+            dateRangeLabel,
+            qualificationCode: input.qualificationCode?.trim() || null,
+            issuer,
+            documentName: `${certificateNumber}.pdf`,
+            documentSha256: createHash('sha256').update(certificateNumber).digest('hex'),
+            issueDate,
+            mappedSkillIds,
+            rplRequested: false,
+            publicVisible: true,
+            rplStatus: 'APPROVED',
+            decidedByAdminId: adminId,
+            decidedAt: now,
+          })
+          .returning({ id: credentialWalletItems.id });
+
+        for (const skillId of mappedSkillIds) {
+          await tx
+            .insert(passportSkills)
+            .values({
+              userId,
+              skillId,
+              evidenceTier: 'VERIFIED',
+              confidence: 'VERIFIED',
+              proficiency: '4.0',
+              verificationSource: 'RPL_CERTIFICATION',
+              verifiedLabel: `Verified via ${certificateNumber}`,
+              verifiedCredentialId: created.id,
+              evidenceNote: `Verified by Digital Bridge Institute (${certificateNumber})`,
+            })
+            .onConflictDoUpdate({
+              target: [passportSkills.userId, passportSkills.skillId],
+              set: {
+                evidenceTier: 'VERIFIED',
+                confidence: 'VERIFIED',
+                verificationSource: 'RPL_CERTIFICATION',
+                verifiedLabel: `Verified via ${certificateNumber}`,
+                verifiedCredentialId: created.id,
+                updatedAt: now,
+              },
+            });
+        }
+
+        issuedCount += 1;
+        certificates.push({ id: created.id, userId, certificateNumber });
+      }
+
+      await this.audit.record(
+        {
+          actorAdminId: adminId,
+          action: 'CERTIFICATES_ISSUED_BY_ADMIN',
+          targetType: 'CREDENTIAL_WALLET_ITEM',
+          targetId: certificates[0]?.id ?? input.cohortId ?? adminId,
+          metadata: { title, issuedCount, skippedCount, cohortId: input.cohortId ?? null },
+        },
+        tx,
+      );
+    });
+
+    return { issuedCount, skippedCount, certificates };
+  }
+
+  async revokeIssuedCertificate(adminId: string, credentialId: string) {
+    const [existing] = await this.database.db
+      .select({ id: credentialWalletItems.id, certificateNumber: credentialWalletItems.certificateNumber, userId: credentialWalletItems.userId })
+      .from(credentialWalletItems)
+      .where(eq(credentialWalletItems.id, credentialId))
+      .limit(1);
+    if (!existing) {
+      throw new NotFoundException('Certificate not found');
+    }
+
+    await this.database.db
+      .update(credentialWalletItems)
+      .set({ rplStatus: 'REVOKED', publicVisible: false, decidedByAdminId: adminId, decidedAt: new Date(), updatedAt: new Date() })
+      .where(eq(credentialWalletItems.id, credentialId));
+
+    await this.audit.record({
+      actorAdminId: adminId,
+      action: 'CERTIFICATE_REVOKED_BY_ADMIN',
+      targetType: 'CREDENTIAL_WALLET_ITEM',
+      targetId: credentialId,
+      metadata: { certificateNumber: existing.certificateNumber, userId: existing.userId },
+    });
+
+    return { revoked: true, id: credentialId };
   }
 }
