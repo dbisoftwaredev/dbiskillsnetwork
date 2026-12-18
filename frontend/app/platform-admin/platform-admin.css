@@ -864,6 +864,71 @@
   outline-offset: 1px;
 }
 
+/* Image Picker & Crop Modal */
+.pa-shell .pa-dropzone {
+  border: 2px dashed var(--border);
+  border-radius: 10px;
+  padding: 1rem;
+  text-align: center;
+  background: var(--cloud);
+  transition: border-color 140ms ease, background 140ms ease;
+}
+.pa-shell .pa-dropzone.active {
+  border-color: var(--teal);
+  background: rgba(18, 143, 138, 0.08);
+}
+.pa-shell .pa-media-preview-tile {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--cloud);
+}
+.pa-shell .pa-media-preview-img {
+  width: 96px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.pa-shell .pa-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(11, 28, 44, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+.pa-shell .pa-modal {
+  width: min(760px, 100%);
+  max-height: 92vh;
+  overflow-y: auto;
+  background: #ffffff;
+  border-radius: var(--radius);
+  padding: 1.25rem;
+  display: grid;
+  gap: 0.9rem;
+  box-shadow: 0 24px 60px rgba(11, 28, 44, 0.35);
+}
+.pa-shell .pa-crop-toolbar {
+  display: grid;
+  gap: 0.4rem;
+}
+.pa-shell .pa-crop-stage {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: #0b1c2c;
+  border-radius: 10px;
+  padding: 0.75rem;
+  overflow: hidden;
+}
+
 /* Responsive Drawer for Tablet / Mobile */
 @media (max-width: 960px) {
   .pa-shell .pa-sidebar {

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { AwardIcon, BookIcon, BriefcaseIcon, BuildingIcon, HeartIcon } from './icons';
+import { ImagePickerWithCrop } from './image-picker';
 import { UserAutocomplete, type AdminUserOption } from './user-autocomplete';
 
 export type OperationsPage = 'verifications' | 'rpl' | 'categories' | 'programs' | 'sponsorships' | 'sponsored-talents' | 'opportunities' | 'talents' | 'audit';
@@ -921,21 +922,13 @@ function Programs({ call, readOnly = false }: { call: AdminCall; readOnly?: bool
                             <option value="ADVANCED">ADVANCED</option>
                           </select>
                         </label>
-                        <label>
-                          Cover photo URL
-                          <input
-                            name="imageUrl"
-                            maxLength={500}
-                            placeholder="https://..."
-                            value={editPhotoUrl}
-                            onChange={(event) => setEditPhotoUrl(event.target.value)}
-                          />
-                        </label>
-                        {editPhotoUrl.trim() && (
-                          <div style={{ marginBottom: '0.5rem' }}>
-                            <img src={editPhotoUrl.trim()} alt="Course cover preview" style={{ maxWidth: 220, maxHeight: 130, borderRadius: 8, border: '1px solid var(--border)', objectFit: 'cover' }} />
-                          </div>
-                        )}
+                        <ImagePickerWithCrop
+                          call={call}
+                          folder="courses"
+                          label="Course cover photo"
+                          value={editPhotoUrl}
+                          onChange={setEditPhotoUrl}
+                        />
                         <fieldset>
                           <legend>Categories</legend>
                           <div className="checks">
@@ -1046,21 +1039,13 @@ function Programs({ call, readOnly = false }: { call: AdminCall; readOnly?: bool
                     <option>ADVANCED</option>
                   </select>
                 </label>
-                <label>
-                  Cover photo URL
-                  <input
-                    name="imageUrl"
-                    maxLength={500}
-                    placeholder="https://..."
-                    value={newPhotoUrl}
-                    onChange={(event) => setNewPhotoUrl(event.target.value)}
-                  />
-                </label>
-                {newPhotoUrl.trim() && (
-                  <div style={{ marginBottom: '0.5rem' }}>
-                    <img src={newPhotoUrl.trim()} alt="New course cover preview" style={{ maxWidth: 220, maxHeight: 130, borderRadius: 8, border: '1px solid var(--border)', objectFit: 'cover' }} />
-                  </div>
-                )}
+                <ImagePickerWithCrop
+                  call={call}
+                  folder="courses"
+                  label="Course cover photo"
+                  value={newPhotoUrl}
+                  onChange={setNewPhotoUrl}
+                />
                 <CategoryChoices rows={categories.data ?? []} />
                 <button disabled={work.busy}>Create course</button>
               </form>
