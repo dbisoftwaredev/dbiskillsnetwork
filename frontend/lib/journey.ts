@@ -83,6 +83,8 @@ export type Claim = {
   id: string; source: 'skill' | 'credential';
   type: ClaimType; title: string; issuer: string; year: string; status: ClaimStatus;
   verifiedBy?: string; note?: string; publicVisible?: boolean;
+  certificateNumber?: string | null; certificateTitle?: string | null;
+  locationLabel?: string | null; dateRangeLabel?: string | null; issueDate?: string | null;
 };
 
 export const CLAIM_TYPES: Record<ClaimType, { label: string; plural: string }> = {
@@ -111,6 +113,8 @@ export function credentialClaim(item: CredentialItem): Claim {
   return {
     id: item.id, source: 'credential', type: 'CERTIFICATION', title: item.title, issuer: item.issuer, year: year(item.issueDate), status,
     verifiedBy: status === 'VERIFIED' ? 'DBI review' : undefined, publicVisible: item.publicVisible,
+    certificateNumber: item.certificateNumber, certificateTitle: item.certificateTitle,
+    locationLabel: item.locationLabel, dateRangeLabel: item.dateRangeLabel, issueDate: item.issueDate,
     note: item.rplStatus === 'REJECTED' ? `Not accepted${item.decisionReason ? `: ${item.decisionReason}` : '.'} You can remove it and upload another.` : undefined,
   };
 }
