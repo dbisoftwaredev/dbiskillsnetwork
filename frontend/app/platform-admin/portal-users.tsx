@@ -90,11 +90,48 @@ export function UserDirectory({ call }: { call: AdminCall }) {
   );
 }
 
+export function DirectPasswordForm({
+  targetLabel,
+  pending,
+  onSubmit,
+  onCancel,
+}: {
+  targetLabel: string;
+  pending: boolean;
+  onSubmit: (password: string, reset: () => void) => Promise<void>;
+  onCancel?: () => void;
+}) {
+  const [mismatch, setMismatch] = useState('');
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const password = String(data.get('password') ?? '');
+    const confirmPassword = String(data.get('confirmPassword') ?? '');
+    if (password !== confirmPassword) {
+      setMismatch('Passwords do not match.');
+      return;
+    }
+    setMismatch('');
+    void onSubmit(password, () => form.reset());
+  }
+  return (
+    <form method="post" onSubmit={handleSubmit} aria-label={'Set password for ' + targetLabel}>
+      <label>New password<input name="password" type="password" minLength={12} maxLength={128} autoComplete="new-password" required /></label>
+      <label>Confirm password<input name="confirmPassword" type="password" minLength={12} maxLength={128} autoComplete="new-password" required /></label>
+      {mismatch && <p role="alert">{mismatch}</p>}
+      <button disabled={pending}>Save new password</button>
+      {onCancel && <button type="button" disabled={pending} onClick={onCancel}>Cancel</button>}
+    </form>
+  );
+}
+
 export function UserDetail({ call, id }: { call: AdminCall; id: string }) {
   const path = '/users/' + encodeURIComponent(id);
   const detail = useResource<PortalUser>(call, path);
   const [pending, setPending] = useState(false);
   const [confirmation, setConfirmation] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const user = detail.data;
@@ -132,7 +169,24 @@ export function UserDetail({ call, id }: { call: AdminCall; id: string }) {
             setMessage('Password reset requested for ' + user.email + '.');
           })}>Send reset link</button>
           {' '}
-          <button disabled={pending || confirmation} onClick={() => setConfirmation(true)}>{action} account</button>
+          <button type="button" disabled={pending || passwordOpen} onClick={() => { setPasswordOpen(true); setConfirmation(false); }}>
+            Set password
+          </button>
+          {' '}
+          <button disabled={pending || confirmation} onClick={() => { setConfirmation(true); setPasswordOpen(false); }}>{action} account</button>
+          {passwordOpen && (
+            <DirectPasswordForm
+              targetLabel={user.email}
+              pending={pending}
+              onCancel={() => setPasswordOpen(false)}
+              onSubmit={(password, reset) => run(async () => {
+                await call(path + '/password', { password });
+                reset();
+                setPasswordOpen(false);
+                setMessage('Password updated for ' + user.email + '. Existing sessions have been revoked.');
+              })}
+            />
+          )}
           {confirmation && (
             <form method="post" onSubmit={(event) => {
               event.preventDefault();

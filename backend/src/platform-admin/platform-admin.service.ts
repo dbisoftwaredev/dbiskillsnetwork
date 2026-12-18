@@ -6,7 +6,7 @@ import { argon2id, hash, verify } from 'argon2';
 import { AuthEmailService } from '../auth/email.service';
 import { readConfig } from '../config';
 import { DatabaseService } from '../database';
-import { auditLogs, platformAdminChallenges as challenges, platformAdmins as admins, platformAdminSessions as sessions, platformAdminUsedRefreshTokens as usedRefreshTokens } from '../schema';
+import { auditLogs, passwordResetTokens, platformAdminChallenges as challenges, platformAdmins as admins, platformAdminSessions as sessions, platformAdminUsedRefreshTokens as usedRefreshTokens, refreshTokens, users } from '../schema';
 
 const invitationTtlMs = 3_600_000;
 const token = () => randomBytes(32).toString('base64url');
@@ -343,6 +343,54 @@ export class PlatformAdminService {
         metadata: { previousRole: account.role, role, previouslyActive: account.isActive, isActive },
       });
       return adminProfile(updated);
+    });
+  }
+
+  async setUserPassword(actorId: string, userId: string, password: string) {
+    const passwordHash = await hash(password, { type: argon2id });
+    await this.db.transaction(async (tx) => {
+      const [actor] = await tx.select().from(admins).where(eq(admins.id, actorId));
+      if (!actor?.isActive || !actor.mfaEnabled || actor.role !== 'SUPER_ADMIN') {
+        throw new ForbiddenException('Super admin role required');
+      }
+
+      const [user] = await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('update');
+      if (!user) throw new NotFoundException('User account not found');
+
+      const now = new Date();
+      await tx.update(users).set({ passwordHash, updatedAt: now }).where(eq(users.id, userId));
+      await tx.update(refreshTokens).set({ revokedAt: now }).where(and(eq(refreshTokens.userId, userId), isNull(refreshTokens.revokedAt)));
+      await tx.update(passwordResetTokens).set({ consumedAt: now }).where(and(eq(passwordResetTokens.userId, userId), isNull(passwordResetTokens.consumedAt)));
+      await tx.insert(auditLogs).values({
+        actorAdminId: actorId, action: 'USER_PASSWORD_SET_BY_SUPER_ADMIN', targetType: 'USER', targetId: userId,
+      });
+    });
+  }
+
+  async setOtherAdminPassword(actorId: string, targetAdminId: string, password: string) {
+    if (actorId === targetAdminId) {
+      throw new BadRequestException('Use password reset to change your own password');
+    }
+    const passwordHash = await hash(password, { type: argon2id });
+    await this.db.transaction(async (tx) => {
+      const [actor] = await tx.select().from(admins).where(eq(admins.id, actorId));
+      if (!actor?.isActive || !actor.mfaEnabled || actor.role !== 'SUPER_ADMIN') {
+        throw new ForbiddenException('Super admin role required');
+      }
+
+      const [account] = await tx.select().from(admins).where(eq(admins.id, targetAdminId)).for('update');
+      if (!account) throw new NotFoundException('Platform admin account not found');
+      const [invitation] = await tx.select({ purpose: challenges.purpose }).from(challenges)
+        .where(and(eq(challenges.adminId, targetAdminId), eq(challenges.purpose, 'SETUP'))).limit(1);
+      if (invitation) throw new ConflictException('The admin must accept their invitation before this account can be changed');
+
+      const now = new Date();
+      await tx.update(admins).set({ passwordHash, updatedAt: now }).where(eq(admins.id, targetAdminId));
+      await tx.update(sessions).set({ revokedAt: now }).where(and(eq(sessions.adminId, targetAdminId), isNull(sessions.revokedAt)));
+      await tx.delete(challenges).where(eq(challenges.adminId, targetAdminId));
+      await tx.insert(auditLogs).values({
+        actorAdminId: actorId, action: 'PLATFORM_ADMIN_PASSWORD_SET_BY_SUPER_ADMIN', targetType: 'PLATFORM_ADMIN', targetId: targetAdminId,
+      });
     });
   }
 

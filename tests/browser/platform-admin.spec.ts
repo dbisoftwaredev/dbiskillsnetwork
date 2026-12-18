@@ -367,3 +367,51 @@ test('admin signs in directly when email OTP is disabled', async ({ page }) => {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByText('Signed in as Test Operator.')).toBeVisible({ timeout: 15_000 });
 });
+
+test('super admin sets a user password and another admin password directly', async ({ page }) => {
+  const managedAdmin = {
+    ...operator, id: 'admin-managed', email: 'managed@example.test',
+    firstName: 'Managed', role: 'DBI_ADMIN',
+  };
+  const user = {
+    id: 'public-user', email: 'talent@example.test', displayName: 'Test Talent',
+    accountType: 'TALENT', createdAt: '2026-12-01T00:00:00.000Z', emailVerifiedAt: '2026-12-01T00:00:00.000Z', suspendedAt: null,
+  };
+  const calls: Array<{ endpoint: string; body: unknown }> = [];
+
+  await page.route('**/api/v1/admin/**', async (route) => {
+    const url = new URL(route.request().url());
+    const endpoint = url.pathname.split('/admin/')[1];
+    if (endpoint === 'auth/refresh') return route.fulfill({ json: { accessToken } });
+    if (endpoint === 'auth/me') return route.fulfill({ json: operator });
+    if (endpoint === 'admins') return route.fulfill({ json: [operator, managedAdmin] });
+    if (endpoint === 'users/public-user') return route.fulfill({ json: user });
+    calls.push({ endpoint, body: route.request().postDataJSON() });
+    return route.fulfill({ status: 204 });
+  });
+
+  await page.goto('/platform-admin/admins');
+  await expect(page.getByRole('button', { name: 'Set password for ' + operator.email })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Set password for ' + managedAdmin.email }).click();
+  const adminForm = page.getByRole('form', { name: 'Set password for ' + managedAdmin.email });
+  await adminForm.getByLabel('New password', { exact: true }).fill('AdminPass1234!');
+  await adminForm.getByLabel('Confirm password').fill('MismatchPass12!');
+  await adminForm.getByRole('button', { name: 'Save new password' }).click();
+  await expect(page.getByText('Passwords do not match.')).toBeVisible();
+  await adminForm.getByLabel('Confirm password').fill('AdminPass1234!');
+  await adminForm.getByRole('button', { name: 'Save new password' }).click();
+  await expect(page.getByText('Password updated for ' + managedAdmin.email + '. Existing sessions have been revoked.')).toBeVisible();
+
+  await page.goto('/platform-admin/users/public-user');
+  await page.getByRole('button', { name: 'Set password', exact: true }).click();
+  const userForm = page.getByRole('form', { name: 'Set password for ' + user.email });
+  await userForm.getByLabel('New password', { exact: true }).fill('TalentPass1234!');
+  await userForm.getByLabel('Confirm password').fill('TalentPass1234!');
+  await userForm.getByRole('button', { name: 'Save new password' }).click();
+  await expect(page.getByText('Password updated for ' + user.email + '. Existing sessions have been revoked.')).toBeVisible();
+
+  expect(calls).toEqual([
+    { endpoint: 'admins/admin-managed/password', body: { password: 'AdminPass1234!' } },
+    { endpoint: 'users/public-user/password', body: { password: 'TalentPass1234!' } },
+  ]);
+});

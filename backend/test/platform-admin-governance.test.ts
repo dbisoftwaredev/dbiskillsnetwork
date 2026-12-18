@@ -6,7 +6,8 @@ import { AuthEmailService } from '../src/auth/email.service';
 import { DatabaseService } from '../src/database';
 import { canAccessAdminScope } from '../src/platform-admin/platform-admin.module';
 import { PlatformAdminService, type AdminAccount } from '../src/platform-admin/platform-admin.service';
-import { auditLogs, platformAdmins, platformAdminSessions } from '../src/schema';
+import { verify } from 'argon2';
+import { auditLogs, passwordResetTokens, platformAdmins, platformAdminSessions, refreshTokens, users } from '../src/schema';
 
 const superAdmin: Pick<AdminAccount, 'id' | 'role' | 'isActive' | 'mfaEnabled'> = {
   id: 'd5e3a316-4570-4fb7-9614-97c9a97c443c', role: 'SUPER_ADMIN', isActive: true, mfaEnabled: true,
@@ -68,6 +69,101 @@ test('accepted account changes revoke sessions and challenges and write an audit
   const account = await service.updateAccount(superAdmin.id, superAdmin.id, { role: 'DBI_ADMIN' });
   assert.equal(account.role, 'DBI_ADMIN');
   assert.deepEqual(events, ['lock', 'account', 'sessions', 'challenges', 'audit']);
+});
+
+function passwordResetHarness(reads: unknown[][]) {
+  const events: string[] = [];
+  let updatedHash = '';
+  const auditEntries: Array<Record<string, unknown>> = [];
+  const tx = {
+    select() {
+      return {
+        from() {
+          return {
+            where() {
+              const rows = reads.shift() ?? [];
+              return {
+                then: Promise.resolve(rows).then.bind(Promise.resolve(rows)),
+                for: async () => rows,
+                limit: async () => rows,
+              };
+            },
+          };
+        },
+      };
+    },
+    update(table: unknown) {
+      return {
+        set(fields: Record<string, unknown>) {
+          return {
+            where() {
+              if (typeof fields.passwordHash === 'string') updatedHash = fields.passwordHash;
+              events.push(
+                table === users ? 'user'
+                  : table === refreshTokens ? 'user_refresh'
+                    : table === passwordResetTokens ? 'user_reset_tokens'
+                      : table === platformAdmins ? 'admin'
+                        : table === platformAdminSessions ? 'admin_sessions'
+                          : 'unexpected',
+              );
+            },
+          };
+        },
+      };
+    },
+    delete() { return { where() { events.push('admin_challenges'); } }; },
+    insert(table: unknown) {
+      assert.equal(table, auditLogs);
+      return { values(entry: Record<string, unknown>) { events.push('audit'); auditEntries.push(entry); } };
+    },
+  };
+  const database = { db: { transaction: async (callback: (transaction: typeof tx) => unknown) => callback(tx) } };
+  return {
+    events,
+    auditEntries,
+    getUpdatedHash: () => updatedHash,
+    service: new PlatformAdminService(database as unknown as DatabaseService, new JwtService(), new AuthEmailService()),
+  };
+}
+
+test('super admin sets a public user password directly and revokes refresh tokens', async () => {
+  const userId = '5f92f6b2-1a45-4c6e-8c9d-90a2a92f9001';
+  const { events, auditEntries, getUpdatedHash, service } = passwordResetHarness([[superAdmin], [{ id: userId }]]);
+  await service.setUserPassword(superAdmin.id, userId, 'new-strong-password-123');
+  assert.deepEqual(events, ['user', 'user_refresh', 'user_reset_tokens', 'audit']);
+  assert.equal(await verify(getUpdatedHash(), 'new-strong-password-123'), true);
+  assert.deepEqual(auditEntries, [{
+    actorAdminId: superAdmin.id,
+    action: 'USER_PASSWORD_SET_BY_SUPER_ADMIN',
+    targetType: 'USER',
+    targetId: userId,
+  }]);
+});
+
+test('super admin sets another admin password directly, revokes sessions and challenges, and rejects self-target', async () => {
+  const otherAdminId = 'a1b2c3d4-4570-4fb7-9614-97c9a97c443c';
+  const { service: selfService } = passwordResetHarness([]);
+  await assert.rejects(
+    selfService.setOtherAdminPassword(superAdmin.id, superAdmin.id, 'new-strong-password-123'),
+    /Use password reset to change your own password/,
+  );
+
+  const pendingInvite = passwordResetHarness([[superAdmin], [{ ...superAdmin, id: otherAdminId }], [{ purpose: 'SETUP' }]]);
+  await assert.rejects(
+    pendingInvite.service.setOtherAdminPassword(superAdmin.id, otherAdminId, 'new-strong-password-123'),
+    /must accept their invitation/,
+  );
+
+  const { events, auditEntries, getUpdatedHash, service } = passwordResetHarness([[superAdmin], [{ ...superAdmin, id: otherAdminId }], []]);
+  await service.setOtherAdminPassword(superAdmin.id, otherAdminId, 'new-admin-password-123');
+  assert.deepEqual(events, ['admin', 'admin_sessions', 'admin_challenges', 'audit']);
+  assert.equal(await verify(getUpdatedHash(), 'new-admin-password-123'), true);
+  assert.deepEqual(auditEntries, [{
+    actorAdminId: superAdmin.id,
+    action: 'PLATFORM_ADMIN_PASSWORD_SET_BY_SUPER_ADMIN',
+    targetType: 'PLATFORM_ADMIN',
+    targetId: otherAdminId,
+  }]);
 });
 
 test('canAccessAdminScope enforces reporting, operations, and super-admin boundaries', () => {

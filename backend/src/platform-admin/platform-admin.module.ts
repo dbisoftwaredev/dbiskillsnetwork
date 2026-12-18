@@ -66,6 +66,14 @@ class UpdatePlatformAdminDto {
   isActive?: boolean;
 }
 
+class SetAdminManagedPasswordDto {
+  @ApiProperty({ minLength: 12, maxLength: 128, format: 'password', writeOnly: true })
+  @IsString()
+  @MinLength(12)
+  @MaxLength(128)
+  password!: string;
+}
+
 export interface AdminRequest {
   headers: { authorization?: string; cookie?: string; origin?: string };
   admin: AdminAccount;
@@ -262,6 +270,14 @@ class AdminAccountsController {
     return this.service.resetAnother(req.admin, id);
   }
 
+  @Post('admins/:id/password')
+  @HttpCode(204)
+  @Throttle(limited)
+  @Header('Cache-Control', 'private, no-store')
+  setAdminPassword(@Req() req: AdminRequest, @Param('id', ParseUUIDPipe) id: string, @Body() input: SetAdminManagedPasswordDto) {
+    return this.service.setOtherAdminPassword(req.admin.id, id, input.password);
+  }
+
   @Get('users')
   @Header('Cache-Control', 'private, no-store')
   findUser(
@@ -321,6 +337,14 @@ class AdminAccountsController {
       await this.auth.forgotPassword(user.email);
       await this.service.record(req.admin.id, 'USER_RESET_REQUESTED', id, 'USER');
     }
+  }
+
+  @Post('users/:id/password')
+  @HttpCode(204)
+  @Throttle(limited)
+  @Header('Cache-Control', 'private, no-store')
+  setUserPassword(@Req() req: AdminRequest, @Param('id', ParseUUIDPipe) id: string, @Body() input: SetAdminManagedPasswordDto) {
+    return this.service.setUserPassword(req.admin.id, id, input.password);
   }
 }
 
