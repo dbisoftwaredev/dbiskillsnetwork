@@ -64,6 +64,7 @@ export function DbiCertificateModal({
   return (
     <div className="dbi-cert-backdrop" role="dialog" aria-modal="true" aria-label={`Certificate for ${certificate.recipientName}`}>
       <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Great+Vibes&family=UnifrakturMaguntia&display=swap');
         .dbi-cert-backdrop {
           position: fixed;
           inset: 0;
@@ -93,21 +94,40 @@ export function DbiCertificateModal({
         }
         .dbi-cert-sheet {
           position: relative;
-          background: linear-gradient(180deg, #fcfdff 0%, #f5f8fc 100%);
-          border: 4px solid #10263b;
-          padding: 0.65rem;
+          background: linear-gradient(180deg, #fcfdff 0%, #f2f5fa 100%);
+          border: 6px solid #10263b;
+          padding: 0.55rem;
           color: #10263b;
           font-family: Georgia, 'Times New Roman', serif;
           overflow: hidden;
+          text-align: center;
+        }
+        .dbi-cert-sheet * {
+          text-align: center;
         }
         .dbi-cert-inner {
           position: relative;
-          border: 1.5px solid #128f8a;
-          padding: 2rem 2.25rem 1.65rem;
+          border: 2px solid #128f8a;
+          outline: 1.5px dotted #10263b;
+          outline-offset: -7px;
+          padding: 2.1rem 2.5rem 1.75rem;
           text-align: center;
-          display: grid;
-          gap: 0.65rem;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 0.55rem;
         }
+        .dbi-cert-corner {
+          position: absolute;
+          width: 28px;
+          height: 28px;
+          color: #10263b;
+          pointer-events: none;
+        }
+        .dbi-cert-corner.tl { top: 4px; left: 4px; }
+        .dbi-cert-corner.tr { top: 4px; right: 4px; transform: scaleX(-1); }
+        .dbi-cert-corner.bl { bottom: 4px; left: 4px; transform: scaleY(-1); }
+        .dbi-cert-corner.br { bottom: 4px; right: 4px; transform: scale(-1, -1); }
         .dbi-cert-watermark {
           position: absolute;
           inset: 0;
@@ -117,64 +137,79 @@ export function DbiCertificateModal({
           pointer-events: none;
           opacity: 0.055;
         }
-        .dbi-cert-org {
-          font-size: clamp(1.55rem, 3.2vw, 2.35rem);
-          font-weight: 800;
+        .dbi-cert-sheet .dbi-cert-org {
+          font-family: 'UnifrakturMaguntia', 'Old English Text MT', 'Blackletter', Georgia, serif;
+          font-size: clamp(2.1rem, 4.6vw, 3.25rem);
+          font-weight: 400;
+          line-height: 1.1;
           letter-spacing: 0.02em;
           color: #10263b;
-          margin: 0;
+          margin: 0.1rem 0 0;
+          text-align: center;
         }
-        .dbi-cert-suborg {
+        .dbi-cert-sheet .dbi-cert-suborg {
           font-family: system-ui, -apple-system, sans-serif;
-          font-size: 0.85rem;
-          color: #334155;
-          margin: 0;
+          font-size: 0.88rem;
+          font-weight: 500;
+          color: #1e293b;
+          margin: 0 0 0.25rem;
+          text-align: center;
         }
-        .dbi-cert-type {
-          font-size: clamp(1.2rem, 2.4vw, 1.7rem);
+        .dbi-cert-sheet .dbi-cert-type {
+          font-family: Georgia, 'Times New Roman', serif;
+          font-size: clamp(1.35rem, 2.7vw, 1.9rem);
           font-style: italic;
           font-weight: 700;
           color: #10263b;
-          margin: 0.35rem 0 0.15rem;
+          margin: 0.3rem 0 0.2rem;
+          text-align: center;
         }
-        .dbi-cert-lead {
+        .dbi-cert-sheet .dbi-cert-lead {
           font-style: italic;
-          font-size: 0.98rem;
+          font-size: 1rem;
           color: #334155;
           margin: 0;
+          text-align: center;
         }
-        .dbi-cert-name {
-          font-family: system-ui, -apple-system, sans-serif;
-          font-size: clamp(1.2rem, 2.5vw, 1.75rem);
-          font-weight: 800;
-          letter-spacing: 0.04em;
-          text-transform: uppercase;
+        .dbi-cert-sheet .dbi-cert-name {
+          font-family: 'Great Vibes', 'Brush Script MT', 'Segoe Script', cursive;
+          font-size: clamp(2.1rem, 4.4vw, 3.1rem);
+          font-weight: 400;
+          line-height: 1.15;
+          letter-spacing: 0.01em;
+          text-transform: none;
           color: #10263b;
-          margin: 0.35rem auto 0.1rem;
-          padding-bottom: 0.35rem;
+          margin: 0.2rem auto 0.15rem;
+          padding: 0 1rem 0.25rem;
           border-bottom: 1.5px solid #475569;
-          width: min(560px, 92%);
+          width: min(560px, 90%);
+          text-align: center;
         }
-        .dbi-cert-course {
-          font-size: clamp(1.05rem, 2vw, 1.35rem);
+        .dbi-cert-sheet .dbi-cert-course {
+          font-size: clamp(1.1rem, 2.2vw, 1.45rem);
           font-weight: 700;
           font-style: italic;
           color: #10263b;
           margin: 0.15rem 0;
+          max-width: 92%;
+          text-align: center;
         }
-        .dbi-cert-held {
+        .dbi-cert-sheet .dbi-cert-held {
           font-style: italic;
-          font-size: 0.95rem;
+          font-size: 0.96rem;
           color: #1e293b;
           margin: 0;
+          max-width: 90%;
+          text-align: center;
         }
         .dbi-cert-footer {
+          width: 100%;
           display: grid;
           grid-template-columns: 1fr auto 1fr;
           align-items: end;
           gap: 1rem;
-          margin-top: 1.35rem;
-          padding-top: 0.5rem;
+          margin-top: 1.15rem;
+          padding-top: 0.4rem;
         }
         .dbi-cert-sig-line {
           border-top: 1.5px dotted #334155;
@@ -243,6 +278,12 @@ export function DbiCertificateModal({
         <div className="dbi-cert-sheet">
           {sample && <div className="dbi-cert-sample" aria-hidden="true">SAMPLE</div>}
           <div className="dbi-cert-inner">
+            {(['tl', 'tr', 'bl', 'br'] as const).map((pos) => (
+              <svg key={pos} className={`dbi-cert-corner ${pos}`} viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                <path d="M2 2H20C14 2 10 6 10 12C10 8 6 10 2 20V2Z" fill="#10263b" />
+                <path d="M5 5H15M5 5V15" stroke="#128f8a" strokeWidth="1.5" />
+              </svg>
+            ))}
             <div className="dbi-cert-watermark" aria-hidden="true">
               <svg width="240" height="240" viewBox="0 0 120 120" fill="none">
                 <path d="M60 8L104 24V58C104 86 84 106 60 114C36 106 16 86 16 58V24L60 8Z" stroke="#10263b" strokeWidth="5" fill="#128f8a" fillOpacity="0.25" />
