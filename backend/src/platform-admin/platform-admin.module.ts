@@ -9,7 +9,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { ApiBearerAuth, ApiOkResponse, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { IsBoolean, IsIn, IsString, Matches, MaxLength, MinLength, ValidateIf } from 'class-validator';
-import { and, count, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, exists, ilike, inArray, isNotNull, notExists, or, sql } from 'drizzle-orm';
 import { AuthModule } from '../auth/auth.module';
 import { ForgotPasswordDto, ResetPasswordDto } from '../auth/auth.dto';
 import { AuthEmailService } from '../auth/email.service';
@@ -17,7 +17,7 @@ import { AuthService } from '../auth/auth.service';
 import { readConfig } from '../config';
 import { DatabaseService } from '../database';
 import { DatabaseModule } from '../database.module';
-import { auditLogs, credentialWalletItems, opportunities, organizationVerificationSubmissions, platformAdmins, programCohorts, programs, sponsorships, talentProfiles, userProfiles, users } from '../schema';
+import { auditLogs, credentialWalletItems, opportunities, organizationVerificationSubmissions, platformAdmins, programCohorts, programEnrollments, programs, sponsorships, talentProfiles, userProfiles, users } from '../schema';
 import { AdminAccount, adminProfile, PlatformAdminService, refreshSeconds } from './platform-admin.service';
 
 class PlatformAdminSignInDto extends ForgotPasswordDto {
@@ -49,15 +49,15 @@ class InviteDto extends ForgotPasswordDto {
   @MaxLength(80)
   lastName!: string;
 
-  @ApiProperty({ enum: ['DBI_ADMIN', 'SUPER_ADMIN'] })
-  @IsIn(['DBI_ADMIN', 'SUPER_ADMIN'])
+  @ApiProperty({ enum: ['DBI_ADMIN', 'SUPER_ADMIN', 'SPONSOR_REPORTER'] })
+  @IsIn(['DBI_ADMIN', 'SUPER_ADMIN', 'SPONSOR_REPORTER'])
   role!: AdminAccount['role'];
 }
 
 class UpdatePlatformAdminDto {
-  @ApiPropertyOptional({ enum: ['DBI_ADMIN', 'SUPER_ADMIN'] })
+  @ApiPropertyOptional({ enum: ['DBI_ADMIN', 'SUPER_ADMIN', 'SPONSOR_REPORTER'] })
   @ValidateIf((_, value) => value !== undefined)
-  @IsIn(['DBI_ADMIN', 'SUPER_ADMIN'])
+  @IsIn(['DBI_ADMIN', 'SUPER_ADMIN', 'SPONSOR_REPORTER'])
   role?: AdminAccount['role'];
 
   @ApiPropertyOptional()
@@ -90,8 +90,17 @@ function setCookie(res: CookieResponse, value: string, age: number) {
     + '; Path=/api/v1/admin/auth; HttpOnly; SameSite=Strict; Max-Age=' + age + secure);
 }
 
+export function canAccessAdminScope(
+  role: AdminAccount['role'],
+  scope: 'REPORTING' | 'OPERATIONS' | 'SUPER_ADMIN',
+): boolean {
+  if (scope === 'SUPER_ADMIN') return role === 'SUPER_ADMIN';
+  if (scope === 'OPERATIONS') return role === 'SUPER_ADMIN' || role === 'DBI_ADMIN';
+  return role === 'SUPER_ADMIN' || role === 'DBI_ADMIN' || role === 'SPONSOR_REPORTER';
+}
+
 @Injectable()
-export class IsolatedAdminGuard implements CanActivate {
+export class ReportingAdminGuard implements CanActivate {
   constructor(private readonly service: PlatformAdminService) {}
 
   async canActivate(context: ExecutionContext) {
@@ -104,9 +113,25 @@ export class IsolatedAdminGuard implements CanActivate {
 }
 
 @Injectable()
+export class IsolatedAdminGuard implements CanActivate {
+  constructor(private readonly service: PlatformAdminService) {}
+
+  async canActivate(context: ExecutionContext) {
+    const req = context.switchToHttp().getRequest<AdminRequest>();
+    const match = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '');
+    if (!match) throw new UnauthorizedException('Admin access token required');
+    req.admin = await this.service.getPrincipal(match[1]);
+    if (!canAccessAdminScope(req.admin.role, 'OPERATIONS')) {
+      throw new ForbiddenException('DBI admin or super admin role required');
+    }
+    return true;
+  }
+}
+
+@Injectable()
 class SuperAdminGuard implements CanActivate {
   canActivate(context: ExecutionContext) {
-    if (context.switchToHttp().getRequest<AdminRequest>().admin.role !== 'SUPER_ADMIN') {
+    if (!canAccessAdminScope(context.switchToHttp().getRequest<AdminRequest>().admin.role, 'SUPER_ADMIN')) {
       throw new ForbiddenException('Super admin role required');
     }
     return true;
@@ -157,7 +182,7 @@ class AdminAuthController {
   }
 
   @Get('me')
-  @UseGuards(IsolatedAdminGuard)
+  @UseGuards(ReportingAdminGuard)
   @ApiBearerAuth()
   @Header('Cache-Control', 'private, no-store')
   me(@Req() req: AdminRequest) {
@@ -302,7 +327,7 @@ class AdminAccountsController {
 @Controller('admin')
 @ApiTags('DBI Admin')
 @ApiBearerAuth()
-@UseGuards(IsolatedAdminGuard)
+@UseGuards(ReportingAdminGuard)
 class OperationalOverviewController {
   constructor(private readonly database: DatabaseService) {}
 
@@ -325,6 +350,137 @@ class OperationalOverviewController {
       activePrograms: activePrograms[0].total, activeCohorts: activeCohorts[0].total,
       activeOpportunities: activeOpportunities[0].total,
     };
+  }
+
+  @Get('talents')
+  @Header('Cache-Control', 'private, no-store')
+  async talents(
+    @Query() page: AdminPageQuery,
+    @Query('q') q?: string,
+    @Query('sponsored') sponsored?: string,
+  ) {
+    const db = this.database.db;
+    const cleanQuery = q?.trim();
+    const pattern = cleanQuery && cleanQuery.length >= 2 ? `%${cleanQuery.replace(/^@/, '')}%` : null;
+
+    const hasSponsorshipExpr = exists(
+      db
+        .select({ id: programEnrollments.id })
+        .from(programEnrollments)
+        .where(and(eq(programEnrollments.userId, users.id), isNotNull(programEnrollments.sponsorshipId))),
+    );
+    const noSponsorshipExpr = notExists(
+      db
+        .select({ id: programEnrollments.id })
+        .from(programEnrollments)
+        .where(and(eq(programEnrollments.userId, users.id), isNotNull(programEnrollments.sponsorshipId))),
+    );
+
+    const rows = await db
+      .select({
+        id: users.id,
+        email: users.email,
+        createdAt: users.createdAt,
+        displayName: userProfiles.displayName,
+        state: userProfiles.state,
+        lga: userProfiles.lga,
+        handle: talentProfiles.handle,
+      })
+      .from(users)
+      .leftJoin(userProfiles, eq(userProfiles.userId, users.id))
+      .leftJoin(talentProfiles, eq(talentProfiles.userId, users.id))
+      .where(
+        and(
+          eq(users.accountType, 'TALENT'),
+          pattern
+            ? or(
+                ilike(users.email, pattern),
+                ilike(talentProfiles.handle, pattern),
+                ilike(userProfiles.displayName, pattern),
+                ilike(userProfiles.firstName, pattern),
+                ilike(userProfiles.surname, pattern),
+                ilike(userProfiles.state, pattern),
+                ilike(userProfiles.lga, pattern),
+              )
+            : undefined,
+          sponsored === 'yes' ? hasSponsorshipExpr : sponsored === 'no' ? noSponsorshipExpr : undefined,
+        ),
+      )
+      .orderBy(desc(users.createdAt), desc(users.id))
+      .limit(page.limit)
+      .offset(page.offset);
+
+    if (rows.length === 0) return [];
+
+    const userIds = rows.map((r) => r.id);
+    const enrollmentRows = await db
+      .select({
+        userId: programEnrollments.userId,
+        enrollmentId: programEnrollments.id,
+        status: programEnrollments.status,
+        cohortId: programCohorts.id,
+        cohortTitle: programCohorts.title,
+        programId: programs.id,
+        programSlug: programs.slug,
+        programTitle: programs.title,
+        sponsorshipId: sponsorships.id,
+        sponsorName: sponsorships.sponsorName,
+        sponsorStatus: sponsorships.status,
+      })
+      .from(programEnrollments)
+      .innerJoin(programCohorts, eq(programEnrollments.cohortId, programCohorts.id))
+      .innerJoin(programs, eq(programCohorts.programId, programs.id))
+      .leftJoin(sponsorships, eq(programEnrollments.sponsorshipId, sponsorships.id))
+      .where(inArray(programEnrollments.userId, userIds));
+
+    const coursesByUser = new Map<
+      string,
+      Array<{
+        enrollmentId: string;
+        cohortId: string;
+        cohortTitle: string;
+        programId: string;
+        programSlug: string;
+        programTitle: string;
+        status: string;
+      }>
+    >();
+    const sponsorsByUser = new Map<string, Map<string, { sponsorshipId: string; sponsorName: string; status: string }>>();
+
+    for (const row of enrollmentRows) {
+      const courseList = coursesByUser.get(row.userId) ?? [];
+      courseList.push({
+        enrollmentId: row.enrollmentId,
+        cohortId: row.cohortId,
+        cohortTitle: row.cohortTitle,
+        programId: row.programId,
+        programSlug: row.programSlug,
+        programTitle: row.programTitle,
+        status: row.status,
+      });
+      coursesByUser.set(row.userId, courseList);
+
+      if (row.sponsorshipId && row.sponsorName && row.sponsorStatus) {
+        const sponsorMap = sponsorsByUser.get(row.userId) ?? new Map();
+        sponsorMap.set(row.sponsorshipId, {
+          sponsorshipId: row.sponsorshipId,
+          sponsorName: row.sponsorName,
+          status: row.sponsorStatus,
+        });
+        sponsorsByUser.set(row.userId, sponsorMap);
+      }
+    }
+
+    return rows.map((row) => {
+      const courses = coursesByUser.get(row.id) ?? [];
+      const sponsors = Array.from(sponsorsByUser.get(row.id)?.values() ?? []);
+      return {
+        ...row,
+        courseCount: courses.length,
+        courses,
+        sponsors,
+      };
+    });
   }
 
   @Get('audit-logs')
@@ -401,8 +557,8 @@ class PortalUsersController {
 
 @Module({
   imports: [DatabaseModule, AuthModule, JwtModule.register({})],
-  providers: [PlatformUsersService, PlatformAdminService, AuthEmailService, IsolatedAdminGuard, SuperAdminGuard],
-  exports: [IsolatedAdminGuard, PlatformAdminService],
+  providers: [PlatformUsersService, PlatformAdminService, AuthEmailService, ReportingAdminGuard, IsolatedAdminGuard, SuperAdminGuard],
+  exports: [ReportingAdminGuard, IsolatedAdminGuard, PlatformAdminService],
   controllers: [AdminAuthController, AdminAccountsController, OperationalOverviewController, PortalUsersController],
 })
 export class PlatformAdminModule {}
