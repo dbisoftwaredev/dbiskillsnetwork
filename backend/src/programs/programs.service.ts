@@ -126,7 +126,7 @@ export class ProgramsService {
   }, includeInactive = false) {
     await this.ensureSeeded();
     const [programRows, linkRows, cohortRows] = await Promise.all([
-      this.database.db.select().from(programs).where(includeInactive ? undefined : eq(programs.isActive, true)).orderBy(asc(programs.title)),
+      this.database.db.select().from(programs).where(includeInactive ? undefined : eq(programs.isActive, true)).orderBy(desc(programs.updatedAt), asc(programs.title)),
       this.database.db
         .select({
           programId: programCategories.programId,
