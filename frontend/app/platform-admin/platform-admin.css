@@ -830,6 +830,40 @@
 .pa-shell .pa-backdrop { display: none; }
 .pa-shell .break-word { overflow-wrap: anywhere; }
 
+.pa-shell .pa-password-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.pa-shell .pa-password-wrap input {
+  padding-right: 2.75rem;
+}
+.pa-shell .pa-password-toggle {
+  position: absolute;
+  right: 0.45rem;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.pa-shell .pa-password-toggle:hover:not(:disabled) {
+  background: rgba(16, 38, 59, 0.08);
+  color: var(--navy);
+}
+.pa-shell .pa-password-toggle:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 1px;
+}
+
 /* Responsive Drawer for Tablet / Mobile */
 @media (max-width: 960px) {
   .pa-shell .pa-sidebar {
