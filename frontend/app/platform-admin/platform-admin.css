@@ -1092,10 +1092,10 @@
 .pa-shell .pa-mini-cert { border: 3px solid #10263b; padding: 0.4rem; background: linear-gradient(180deg, #fcfdff, #f5f8fc); position: sticky; top: 0; }
 .pa-shell .pa-mini-cert-inner { position: relative; border: 1px solid #128f8a; padding: 1.1rem 1rem; display: grid; gap: 0.3rem; text-align: center; font-family: Georgia, 'Times New Roman', serif; color: #10263b; overflow: hidden; }
 .pa-shell .pa-mini-cert-sample { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 900 3.2rem system-ui, sans-serif; letter-spacing: 0.2em; color: rgba(217, 171, 96, 0.2); transform: rotate(-16deg); pointer-events: none; }
-.pa-shell .pa-mini-cert-org { font-size: 1.25rem; }
+.pa-shell .pa-mini-cert-org { font-family: 'UnifrakturMaguntia', 'Old English Text MT', Georgia, serif; font-size: 1.55rem; font-weight: 400; }
 .pa-shell .pa-mini-cert-type { font-size: 1rem; font-weight: 700; }
 .pa-shell .pa-mini-cert-lead { font-style: italic; font-size: 0.8rem; color: #334155; min-height: 1em; }
-.pa-shell .pa-mini-cert-name { font: 800 1rem system-ui, sans-serif; letter-spacing: 0.05em; text-transform: uppercase; border-bottom: 1px solid #475569; width: 80%; margin: 0.2rem auto; padding-bottom: 0.2rem; }
+.pa-shell .pa-mini-cert-name { font-family: 'Great Vibes', 'Brush Script MT', cursive; font-size: 1.65rem; font-weight: 400; text-transform: none; border-bottom: 1px solid #475569; width: 80%; margin: 0.15rem auto; padding-bottom: 0.15rem; text-align: center; }
 .pa-shell .pa-mini-cert-course { font-style: italic; font-size: 0.95rem; }
 .pa-shell .pa-mini-cert-foot { display: flex; justify-content: space-between; margin-top: 0.8rem; font: 600 0.72rem system-ui, sans-serif; }
 .pa-shell .pa-mini-cert-foot span { border-top: 1px dotted #334155; padding-top: 0.2rem; min-width: 30%; }
