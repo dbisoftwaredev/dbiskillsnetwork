@@ -251,14 +251,33 @@ export function DbiCertificateModal({
           z-index: 2;
         }
         @media print {
-          @page { size: landscape; margin: 0.4in; }
+          @page { size: A4 landscape; margin: 10mm; }
+          html, body {
+            margin: 0 !important;
+            padding: 0 !important;
+            height: 100% !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+          }
           body * { visibility: hidden !important; }
           .dbi-cert-sheet, .dbi-cert-sheet * { visibility: visible !important; }
           .dbi-cert-sheet {
             position: fixed;
             inset: 0;
             width: 100%;
+            height: 100%;
+            box-sizing: border-box;
+            display: flex;
             box-shadow: none;
+            margin: 0;
+          }
+          .dbi-cert-inner {
+            flex: 1;
+            width: 100%;
+            height: 100%;
+            box-sizing: border-box;
+            justify-content: space-between;
+            padding: 2.25rem 3rem 1.75rem;
           }
         }
       `}</style>
