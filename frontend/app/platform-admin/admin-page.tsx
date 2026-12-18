@@ -1,7 +1,7 @@
 'use client';
 
 import { BRAND_INITIALS, BRAND_NAME, BRAND_NAME_UPPERCASE } from '../../lib/brand';
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   AuditIcon,
   AwardIcon,
@@ -17,7 +17,7 @@ import {
   ShieldIcon,
   TagsIcon,
 } from './icons';
-import { UserDetail, UserDirectory, UserStatistics } from './portal-users';
+import { DirectPasswordForm, UserDetail, UserDirectory, UserStatistics } from './portal-users';
 import Operations, {
   Overview,
   PageNavigation,
@@ -250,6 +250,7 @@ function AuthForm({ page }: { page: PublicPage }) {
 function AdminAccounts({ call, operatorId }: { call: AdminCall; operatorId: string }) {
   const accounts = useAdminList<Profile>(call, '/admins');
   const action = useAction();
+  const [passwordTargetId, setPasswordTargetId] = useState('');
 
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -337,7 +338,8 @@ function AdminAccounts({ call, operatorId }: { call: AdminCall; operatorId: stri
                     const expired = account.invitationExpired ||
                       Boolean(account.invitationExpiresAt && Date.parse(account.invitationExpiresAt) <= now);
                     return (
-                    <tr key={account.id}>
+                    <Fragment key={account.id}>
+                    <tr>
                       <td>
                         <strong>{account.firstName} {account.lastName}</strong>
                         <div className="pa-meta">{account.email}</div>
@@ -408,10 +410,41 @@ function AdminAccounts({ call, operatorId }: { call: AdminCall; operatorId: stri
                                 Send reset link
                               </button>
                             )}
+                            {account.id !== operatorId && (
+                              <button
+                                type="button"
+                                className="pa-btn-secondary pa-btn-sm"
+                                disabled={action.pending}
+                                aria-label={'Set password for ' + account.email}
+                                onClick={() => setPasswordTargetId(passwordTargetId === account.id ? '' : account.id)}
+                              >
+                                Set password
+                              </button>
+                            )}
                           </div>
                         )}
                       </td>
                     </tr>
+                    {!account.invitationPending && account.id !== operatorId && passwordTargetId === account.id && (
+                      <tr>
+                        <td colSpan={4}>
+                          <DirectPasswordForm
+                            targetLabel={account.email}
+                            pending={action.pending}
+                            onCancel={() => setPasswordTargetId('')}
+                            onSubmit={(password, reset) =>
+                              action.run(async () => {
+                                await call('/admins/' + account.id + '/password', { password });
+                                reset();
+                                setPasswordTargetId('');
+                                action.setStatus('Password updated for ' + account.email + '. Existing sessions have been revoked.');
+                              })
+                            }
+                          />
+                        </td>
+                      </tr>
+                    )}
+                    </Fragment>
                     );
                   })}
                 </tbody>
